@@ -7,7 +7,7 @@
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23257de0' stroke-width='7' stroke-dasharray='44 25'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23257de0'/%3E%3C/svg%3E">
 <link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=26">
+<link rel="stylesheet" href="assets/style.css?v=28">
 </head>
 <body>
 <div class="wrap">
@@ -23,8 +23,13 @@
   <section class="intro" aria-labelledby="introH">
     <h2 id="introH">What this is</h2>
     <p>Global Mobility Index shows how far people travel from home, every day, in <span id="introCountries">218</span> countries and about <span id="introAreas">39,000</span> districts. Meta publishes the data. Each day, it gives the share of phone pings from people at home, within 10 km, within 10 to 100 km, and more than 100 km away. The data has no counts of people. The page compares places. It does not measure how many people move.</p>
-    <p>Use it to compare up to eight places, to see which days were unusual and where, and to find countries with a similar routine. Each place carries a data quality rating, because small areas are noisy.</p>
+    <p>Use it to compare up to eight places, to see every country on a map, to see which days were unusual and where, and to find countries with a similar routine. Each place carries a data quality rating, because small areas are noisy.</p>
   </section>
+
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button type="button" class="tab" role="tab" id="tabDash" aria-controls="mainDash" aria-selected="true">Dashboard</button>
+    <button type="button" class="tab" role="tab" id="tabMap" aria-controls="mainMap" aria-selected="false" tabindex="-1">Map</button>
+  </div>
 
   <div class="barwrap">
     <div class="bar">
@@ -53,7 +58,7 @@
     <div class="editor" id="editor" hidden></div>
   </div>
 
-  <main>
+  <main id="mainDash" role="tabpanel" aria-labelledby="tabDash">
     <section class="sec first" id="compare">
       <div class="rail">
         <h2>Compare places</h2>
@@ -198,11 +203,36 @@
     </details>
   </main>
 
+  <main id="mainMap" role="tabpanel" aria-labelledby="tabMap" hidden>
+    <section class="sec first" id="map">
+      <div class="rail">
+        <h2>World map</h2>
+        <p id="mapIntro"></p>
+        <div class="maplists" id="mapLists"></div>
+      </div>
+      <div class="body">
+        <div class="tools">
+          <label>Day <input type="range" id="mapDay" min="0" max="0" value="0" aria-describedby="mapDayLab"></label>
+          <span id="mapDayLab" class="small"></span>
+          <button type="button" class="btn" id="mapPlay">Play</button>
+          <span class="zoomctl" role="group" aria-label="Map zoom">
+            <button type="button" class="btn" id="mapIn" aria-label="Zoom in">+</button>
+            <button type="button" class="btn" id="mapOut" aria-label="Zoom out">&minus;</button>
+            <button type="button" class="btn" id="mapReset">Reset</button>
+          </span>
+        </div>
+        <div class="chart mapbox" id="mapChart" aria-live="polite"></div>
+        <div class="heatlegend" id="mapLegend"></div>
+        <p class="chartnote" id="mapNote"></p>
+      </div>
+    </section>
+  </main>
+
   <footer>
-    Source: Meta Data for Good, Movement Distribution, via the Humanitarian Data Exchange, licensed CC BY 4.0. Filtered, aggregated and reformatted for display. Not endorsed by Meta or HDX.
+    Source: Meta Data for Good, Movement Distribution, via the Humanitarian Data Exchange, licensed CC BY 4.0. Filtered, aggregated and reformatted for display. Not endorsed by Meta or HDX. Country outlines from Natural Earth (public domain). Outlines show de facto borders and take no position on disputed territory.
   </footer>
 </div>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=28"></script>
+<script src="assets/app.js?v=31"></script>
 </body>
 </html>

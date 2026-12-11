@@ -1025,6 +1025,174 @@ function drawTable() {
   t.append(tb);
 }
 
+/* ---------- map ---------- */
+let tab = 'dash', geoLoad = null, mapPath = null, mapSvg = null, mapZoom = null, mapW = 0, mapDay = -1, mapTimer = 0, mapVals = new Map();
+function loadGeo() {
+  if (!geoLoad) geoLoad = fetchJSON('data/geo/countries.json').catch((e) => { geoLoad = null; throw e; });
+  return geoLoad;
+}
+function mapFmt(v) { return view === 'change' ? pp(v) + ' points' : fmtVal(v, band); }
+function mapValues() {
+  const end = +utc(worldSeries.d[mapDay]), win = smooth ? 7 : 1, out = new Map();
+  for (const r of stats) {
+    const s = countries[r.iso];
+    out.set(r.iso, { v: view === 'change' ? devWin(s, band, end, win) : meanWin(s, band, end, win), few: r.n < MIN_AREAS, name: r.name, n: r.n });
+  }
+  return out;
+}
+function mapToggle(iso) {
+  if (!countries[iso]) return;
+  const i = places.findIndex((p) => p.iso === iso && !p.area);
+  if (i >= 0) { if (places.length <= 2) return; places.splice(i, 1); }
+  else if (places.length >= MAX_PLACES) places[places.length - 1] = { iso, area: '' };
+  else places.push({ iso, area: '' });
+  closeEditor();
+  update();
+}
+function mapTip(e, iso) {
+  const box = $('mapChart'), o = mapVals.get(iso), [px, py] = d3.pointer(e, box), inCmp = places.some((p) => p.iso === iso && !p.area);
+  const rows = [];
+  if (!o) rows.push({ t: 'No data for this country' });
+  else if (isNaN(o.v)) rows.push({ t: 'No value for this day' });
+  else {
+    rows.push({ t: view === 'change' ? 'Change from usual' : 'Share of pings, ' + SHORT[band], v: mapFmt(o.v) });
+    rows.push({ t: 'Areas in the average', v: String(o.n) });
+    if (o.few) rows.push({ t: 'Fewer than ' + MIN_AREAS + ' areas. Treat the value with care.' });
+  }
+  if (o) rows.push({ t: inCmp ? (places.length > 2 ? 'Click to remove from the comparison' : 'The comparison needs two places') : 'Click to add to the comparison' });
+  showTip(box, tipFor(box), px, py, names[iso] || iso, rows);
+}
+function paintMap() {
+  if (!mapSvg || mapDay < 0) return;
+  mapVals = mapValues();
+  const css = getComputedStyle(document.documentElement), c = (k) => css.getPropertyValue(k).trim();
+  const good = [...mapVals.values()].filter((o) => !o.few && !isNaN(o.v)).map((o) => o.v).sort(d3.ascending);
+  let color, lo, hi, stops;
+  if (view === 'change') {
+    const m = Math.max(0.5, d3.quantile(good.map(Math.abs).sort(d3.ascending), 0.95) || 0.5);
+    lo = -m; hi = m;
+    const below = d3.interpolateLab(c('--raised'), c('--pos')), above = d3.interpolateLab(c('--raised'), c('--neg'));
+    color = (v) => (v < 0 ? below(Math.min(1, -v / m)) : above(Math.min(1, v / m)));
+    stops = d3.range(-4, 5).map((k) => color((k / 4) * m));
+  } else {
+    lo = d3.quantile(good, 0.05); hi = d3.quantile(good, 0.95);
+    if (!(hi > lo)) hi = lo + 1e-4;
+    const ramp = d3.interpolateLab(c('--raised'), c('--p6'));
+    color = (v) => ramp(0.1 + 0.9 * Math.max(0, Math.min(1, (v - lo) / (hi - lo))));
+    stops = d3.range(0, 9).map((k) => color(lo + ((hi - lo) * k) / 8));
+  }
+  mapSvg.selectAll('path.c').style('fill', (d) => {
+    const o = mapVals.get(d.properties.iso);
+    if (!o || isNaN(o.v)) return 'var(--grid)';
+    return o.few ? 'url(#mapHatch)' : color(o.v);
+  });
+  const feats = new Map(); mapSvg.selectAll('path.c').each((d) => feats.set(d.properties.iso, d));
+  const sel = [...new Set(places.filter((p) => !p.area).map((p) => p.iso))].map((i) => feats.get(i)).filter(Boolean);
+  mapSvg.select('g.sel').selectAll('path').data(sel, (d) => d.properties.iso).join('path').attr('class', 'o').attr('d', (d) => mapPath(d));
+  const dayStr = worldSeries.d[mapDay];
+  $('mapDay').value = String(mapDay);
+  $('mapDayLab').textContent = (smooth ? '7 days to ' : '') + fmtDW(utc(dayStr));
+  /* Legend */
+  const lg = $('mapLegend'); clear(lg);
+  const bar = div('grad'); bar.style.background = 'linear-gradient(to right,' + stops.join(',') + ')';
+  const fmtEnd = (v) => (view === 'change' ? pp(v) : fmtVal(v, band));
+  lg.append(txt('span', fmtEnd(lo)), bar, txt('span', fmtEnd(hi)));
+  if (view === 'change') lg.append(txt('span', 'Blue is below usual. Red is above usual. Points are percentage points.'));
+  const k1 = document.createElement('span'), k2 = document.createElement('span');
+  k1.append(Object.assign(document.createElement('i'), { className: 'swatch few' }), 'Fewer than ' + MIN_AREAS + ' areas');
+  k2.append(Object.assign(document.createElement('i'), { className: 'swatch none' }), 'No data');
+  lg.append(k1, k2);
+  /* Lists */
+  const rows = [...mapVals].filter(([, o]) => !o.few && !isNaN(o.v)).sort((a, b) => b[1].v - a[1].v);
+  const lists = $('mapLists'); clear(lists);
+  const mk = (title, arr) => {
+    const w = div(); w.append(txt('h3', title));
+    arr.forEach(([iso, o]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'mapitem' + (places.some((p) => p.iso === iso && !p.area) ? ' on' : '');
+      b.append(txt('span', o.name), txt('b', mapFmt(o.v)));
+      b.onclick = () => mapToggle(iso);
+      w.append(b);
+    });
+    return w;
+  };
+  if (rows.length >= 10) {
+    lists.append(mk(view === 'change' ? 'Furthest above usual' : 'Highest', rows.slice(0, 5)), mk(view === 'change' ? 'Furthest below usual' : 'Lowest', rows.slice(-5).reverse()));
+  }
+  $('mapIntro').textContent = (view === 'change'
+    ? 'This map colours each country by how far it is from its usual level, in percentage points. The usual level is the mean for the same weekday from ' + fmtDY(utc(BASE[0])) + ' to ' + fmtDY(utc(BASE[1])) + '. '
+    : 'This map colours each country by the share of pings in one distance band. A stronger colour means a higher share. ')
+    + 'The band is ' + SHORT[band] + '. Change it in the top bar. Move the day slider or press Play to see the map change over time. Drag to pan and use the buttons to zoom. Click a country to add it to the comparison. Outlined countries are in the comparison.';
+  $('mapNote').textContent = 'The colour scale runs from the 5th to the 95th percentile of the countries shown, so a few extreme countries do not wash out the rest. A hatched country has fewer than ' + MIN_AREAS + ' areas, so its average is unreliable. Small territories show when you zoom in. Each country value is the plain average of its areas and is not weighted by population.';
+}
+async function drawMap() {
+  if (tab !== 'map') return;
+  const box = $('mapChart');
+  let g;
+  try { g = await loadGeo(); } catch (e) { box.textContent = 'The map outlines could not be loaded.'; return; }
+  const W = Math.round(box.clientWidth);
+  if (!W) return;
+  if (mapSvg && W === mapW && box.contains(mapSvg.node())) { paintMap(); return; }
+  mapW = W;
+  clear(box);
+  const proj = d3.geoEqualEarth().fitWidth(W, g), path = d3.geoPath(proj), H = Math.ceil(path.bounds(g)[1][1]) + 2;
+  const svg = d3.select(box).append('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img')
+    .attr('aria-label', 'World map coloured by the chosen measure. The lists beside the map give the highest and lowest countries.');
+  mapSvg = svg; mapPath = path;
+  const pat = svg.append('defs').append('pattern').attr('id', 'mapHatch').attr('width', 5).attr('height', 5).attr('patternUnits', 'userSpaceOnUse').attr('patternTransform', 'rotate(45)');
+  pat.append('rect').attr('width', 5).attr('height', 5).style('fill', 'var(--grid)');
+  pat.append('line').attr('x1', 0).attr('y1', 0).attr('x2', 0).attr('y2', 5).style('stroke', 'var(--axis)').style('stroke-width', 1.5);
+  const root = svg.append('g');
+  root.append('g').attr('class', 'cs').selectAll('path').data(g.features).join('path').attr('class', 'c').attr('d', path)
+    .on('pointerenter', function () { d3.select(this).raise(); })
+    .on('pointermove', (e, d) => mapTip(e, d.properties.iso))
+    .on('pointerleave', () => { const t = box.querySelector('.tip'); if (t) t.hidden = true; })
+    .on('click', (e, d) => mapToggle(d.properties.iso));
+  root.append('g').attr('class', 'sel');
+  mapZoom = d3.zoom().scaleExtent([1, 12]).extent([[0, 0], [W, H]]).translateExtent([[0, 0], [W, H]])
+    .filter((e) => (e.type === 'wheel' ? e.ctrlKey || e.metaKey : !e.button))
+    .on('zoom', (e) => root.attr('transform', e.transform));
+  svg.call(mapZoom);
+  paintMap();
+}
+function mapZoomBy(k) {
+  if (!mapSvg) return;
+  (reduceMotion ? mapSvg : mapSvg.transition().duration(250)).call(mapZoom.scaleBy, k);
+}
+function stopPlay() { clearInterval(mapTimer); mapTimer = 0; $('mapPlay').textContent = 'Play'; }
+function setupMap() {
+  const last = worldSeries.d.length - 1;
+  mapDay = last;
+  $('mapDay').max = String(last); $('mapDay').value = String(last);
+  $('mapDay').oninput = (e) => { mapDay = +e.target.value; paintMap(); };
+  $('mapPlay').onclick = () => {
+    if (mapTimer) { stopPlay(); return; }
+    if (mapDay >= last) mapDay = 0;
+    $('mapPlay').textContent = 'Pause';
+    mapTimer = setInterval(() => { if (mapDay >= last) { stopPlay(); return; } mapDay++; paintMap(); }, 170);
+  };
+  $('mapIn').onclick = () => mapZoomBy(1.7);
+  $('mapOut').onclick = () => mapZoomBy(1 / 1.7);
+  $('mapReset').onclick = () => { if (mapSvg) (reduceMotion ? mapSvg : mapSvg.transition().duration(250)).call(mapZoom.transform, d3.zoomIdentity); };
+  const tabs = ['tabDash', 'tabMap'];
+  tabs.forEach((id, i) => {
+    $(id).onclick = () => switchTab(i ? 'map' : 'dash');
+    $(id).onkeydown = (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const j = (i + 1) % 2; $(tabs[j]).focus(); switchTab(j ? 'map' : 'dash');
+    };
+  });
+}
+function setTabUI() {
+  $('mainDash').hidden = tab !== 'dash'; $('mainMap').hidden = tab !== 'map';
+  [['tabDash', 'dash'], ['tabMap', 'map']].forEach(([id, t]) => { $(id).setAttribute('aria-selected', String(tab === t)); $(id).tabIndex = tab === t ? 0 : -1; });
+  if (tab !== 'map') stopPlay();
+}
+function switchTab(t) {
+  tab = t === 'map' ? 'map' : 'dash';
+  setTabUI();
+  update();
+}
+
 /* ---------- orchestration ---------- */
 function setFirst(iso) {
   places[0] = { iso, area: '' };
@@ -1034,6 +1202,7 @@ function setFirst(iso) {
 }
 function saveHash() {
   const p = new URLSearchParams({ p: places.map((x) => x.iso + (x.area ? ':' + x.area : '')).join(','), band: band, view: view });
+  if (tab === 'map') p.set('tab', 'map');
   history.replaceState(null, '', '#' + p.toString());
 }
 async function update() {
@@ -1046,6 +1215,7 @@ async function update() {
   const labels = places.map((p, i) => placeName(p, maps[i]));
   state = { series, labels, maps };
   renderBar();
+  if (tab === 'map') { drawMap(); return; }
   $('cmpIntro').textContent = view === 'change'
     ? 'This chart shows how far each place is from its usual level, in percentage points. The usual level is the mean for the same weekday from ' + fmtDY(utc(BASE[0])) + ' to ' + fmtDY(utc(BASE[1])) + '. Zero means no change. Choose up to eight places in the bar above.'
     : 'This chart shows the share of phone pings at each distance from the home of the device. Choose up to eight places in the bar above. A place is a whole country or one district.';
@@ -1084,6 +1254,7 @@ function readHash() {
   if (list.length) places.splice(0, places.length, ...list.slice(0, MAX_PLACES));
   if (['0', '1', '2', '3', '4'].includes(p.get('band'))) band = +p.get('band');
   view = p.get('view') === 'change' ? 'change' : 'level';
+  tab = p.get('tab') === 'map' ? 'map' : 'dash';
 }
 async function init() {
   try {
@@ -1104,6 +1275,8 @@ async function init() {
     readHash();
     computeStats();
     lede();
+    setupMap();
+    setTabUI();
     $('band').value = String(band); $('view').value = view; $('smooth').checked = smooth;
     $('band').onchange = (e) => { band = +e.target.value; update(); };
     $('view').onchange = (e) => { view = e.target.value; update(); };
@@ -1118,7 +1291,7 @@ async function init() {
     buildSimSelect();
     drawTable();
     update();
-    window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); $('view').value = view; closeEditor(); update(); });
+    window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); $('view').value = view; closeEditor(); setTabUI(); update(); });
     let raf = 0;
     window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); });
   } catch (e) {

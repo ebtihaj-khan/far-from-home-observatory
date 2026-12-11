@@ -23,3 +23,7 @@ Meta and HDX do not endorse this project.
 ## Code
 
 The code in this repository has the MIT licence. Read the file `LICENSE`.
+
+## Country outlines
+
+The Map tab draws country outlines from Natural Earth (https://www.naturalearthdata.com). Natural Earth is in the public domain. The outlines show de facto borders. They take no position on disputed territory.

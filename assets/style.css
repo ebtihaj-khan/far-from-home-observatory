@@ -128,6 +128,28 @@ tbody tr.click:hover td{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .heathl{position:absolute;pointer-events:none;border:1.5px solid var(--ink);box-sizing:border-box;z-index:2}
 .heatlegend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px;color:var(--ink2);margin-top:8px}
 .heatlegend .grad{height:10px;width:200px;border-radius:2px;border:1px solid var(--rule)}
+@media (max-width:700px){.barwrap{position:static}}
+.tabs{display:flex;gap:4px;margin:4px 0 0}
+.tab{background:none;border:0;border-bottom:3px solid transparent;padding:8px 16px 7px;font:600 19px/1.2 var(--cond);color:var(--ink2);cursor:pointer}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+[hidden]{display:none!important}
+.mapbox{min-height:260px}
+.mapbox svg{touch-action:pan-y}
+.mapbox path.c{stroke:var(--paper);stroke-width:.6px;vector-effect:non-scaling-stroke;cursor:pointer}
+.mapbox path.c:hover{stroke:var(--ink);stroke-width:1.4px}
+.mapbox path.o{fill:none;stroke:var(--ink);stroke-width:2.4px;vector-effect:non-scaling-stroke;pointer-events:none}
+.zoomctl{display:inline-flex;gap:6px;margin-left:auto}
+#mapDay{width:min(260px,40vw);vertical-align:middle}
+.maplists{display:grid;gap:14px;margin-top:14px}
+.maplists h3{font:600 15px/1.2 var(--sans);margin:0 0 4px;color:var(--ink)}
+.mapitem{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;border-bottom:1px solid var(--grid);padding:4px 0;text-align:left;cursor:pointer;font-size:14.5px;color:var(--ink)}
+.mapitem:hover{background:var(--raised)}
+.mapitem b{font-weight:600;font-variant-numeric:tabular-nums}
+.mapitem.on{border-left:3px solid var(--ink);padding-left:6px}
+.swatch{display:inline-block;width:14px;height:10px;border:1px solid var(--rule);vertical-align:-1px;margin-right:5px}
+.swatch.few{background:repeating-linear-gradient(45deg,var(--grid) 0 3px,var(--axis) 3px 4.5px)}
+.swatch.none{background:var(--grid)}
 .chartnote{margin:6px 0 10px;font-size:13.5px;color:var(--ink2);max-width:70ch}
 .chartnote:empty{display:none}
 #cmpTable.dense{font-size:13.5px}
