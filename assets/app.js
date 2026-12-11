@@ -145,15 +145,24 @@ function shares7(s) { const end = +utc(meta.last_date); return [0, 1, 2, 3].map(
 function renderBar() {
   const chips = $('chips'); clear(chips);
   places.forEach((p, i) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip'; b.style.setProperty('--c', PCOL[i]);
+    const w = div('chip'), b = document.createElement('button');
+    w.style.setProperty('--c', PCOL[i]); w.dataset.open = String(editing === i);
+    b.type = 'button'; b.className = 'chipmain';
     b.setAttribute('aria-expanded', String(editing === i));
     const label = state.labels && state.labels[i] ? state.labels[i] : placeName(p, null);
     b.setAttribute('aria-label', 'Edit ' + label);
     b.append(ring(state.series && state.series[i] ? shares7(state.series[i]) : [0.4, 0.55, 0.04, 0.01], PCOL[i], 22), txt('span', label, 'lab'));
     b.title = label;
     b.onclick = () => (editing === i ? closeEditor() : openEditor(i));
-    chips.append(b);
+    w.append(b);
+    if (places.length > 2) {
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'chipx'; x.textContent = '\u00d7';
+      x.setAttribute('aria-label', 'Remove ' + label); x.title = 'Remove ' + label;
+      x.onclick = () => { places.splice(i, 1); closeEditor(); update(); };
+      w.append(x);
+    }
+    chips.append(w);
   });
   $('addPlace').disabled = places.length >= MAX_PLACES;
 }
@@ -169,11 +178,6 @@ function openEditor(i) {
   const la = document.createElement('label'); la.append('District');
   const as = document.createElement('select'); as.className = 'sel'; la.append(as);
   const acts = div('acts');
-  if (places.length > 2) {
-    const rm = txt('button', 'Remove place', 'btn'); rm.type = 'button';
-    rm.onclick = () => { places.splice(i, 1); closeEditor(); update(); };
-    acts.append(rm);
-  }
   const done = txt('button', 'Done', 'btn solid'); done.type = 'button'; done.onclick = closeEditor; acts.append(done);
   box.append(lc, lq, la, acts);
   editor = { i, cs, q, as };
