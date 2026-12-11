@@ -1,4 +1,4 @@
-# HDX movement dashboard
+# Far from home observatory
 
 A static dashboard for Meta's **Movement Distribution** data on HDX. It shows what share of phone pings
 come from devices at home, within 10 km, 10–100 km and 100+ km of home, for 218 countries and about
