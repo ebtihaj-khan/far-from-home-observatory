@@ -346,12 +346,36 @@ def find_hotspots(areas, names):
     return out[:HOT_TOP]
 
 
+QUALITY_DAYS = 90
+
+
+def area_quality(areas):
+    """Context for the data-quality badge: how many areas a country has at its finest level, and how
+    often an area reports a negative share on a day (privacy noise), over the latest QUALITY_DAYS days."""
+    from datetime import date
+    dates = sorted({d for a in areas.values() for d in a[1]})
+    if not dates:
+        return None
+    last = date.fromisoformat(dates[-1])
+    recent = {d for d in dates if (last - date.fromisoformat(d)).days < QUALITY_DAYS}
+    finest = max(a[0] for a in areas.values())
+    fin = [a for a in areas.values() if a[0] == finest]
+    total = neg = 0
+    for a in fin:
+        for d, v in a[1].items():
+            if d in recent:
+                total += 1
+                if min(v) < 0:
+                    neg += 1
+    return {"areas": len(fin), "neg": round(neg / total, 4) if total else 0.0}
+
+
 def rebuild_countries():
     """Rebuild countries.json from every stored area file, one country at a time."""
     root = os.path.join(DATA, "areas")
     months = sorted(m for m in os.listdir(root) if m[:2] == "20")
     isos = sorted({fn[:-5] for m in months for fn in os.listdir(os.path.join(root, m)) if fn.endswith(".json")})
-    result, hot = {}, {}
+    result, hot, qual = {}, {}, {}
     for iso in isos:
         areas, names = {}, {}
         for m in months:
@@ -371,6 +395,10 @@ def rebuild_countries():
         series, n = res
         dates = sorted(series)
         result[iso] = {"dates": dates, "v": [x for d in dates for x in series[d]], "n": n}
+        q = area_quality(areas)
+        if q:
+            q["panel"] = n
+            qual[iso] = q
         groups = find_hotspots(areas, names)
         if groups:
             hot[iso] = groups
@@ -386,6 +414,7 @@ def rebuild_countries():
         "last_date": last, "z_min": HOT_Z, "z_min_peers": HOT_Z_PEERS, "min_points": HOT_MIN_PTS, "max_noise_points": HOT_MAX_NOISE,
         "window_days": HOT_WINDOW, "recent_days": HOT_RECENT, "min_group": HOT_MIN_GROUP, "countries": hot})
     print(f"hotspots: {sum(len(v) for v in hot.values())} groups in {len(hot)} countries", flush=True)
+    write_json(os.path.join(DATA, "derived", "quality.json"), {"days": QUALITY_DAYS, "countries": qual})
     return len(result)
 
 

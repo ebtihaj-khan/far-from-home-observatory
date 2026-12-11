@@ -17,6 +17,7 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 - See the spread between the districts of a country.
 - Find unusual days.
 - Find local hotspots, which are regions where the share at home or the share of trips of 10 km or more left the usual level of each area.
+- See a data quality badge for each place and each country. The badge rates how noisy the daily values are.
 
 ## How it works
 
@@ -25,6 +26,7 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 - `data/countries.json` holds one daily series for each country. Each value is the plain average of a fixed set of areas. An area joins the set when it has data on at least 90% of days. The script rebuilds this file from the stored area files after each update.
 - `data/derived/events.json` lists the unusual days. The daily update recalculates it. A day is listed when the share at home is at least 5 robust standard deviations and at least 1 point from the median for that weekday.
 - `data/derived/hotspots.json` lists local hotspots for each country with at least 20 areas. The daily update recalculates it. An area counts when its change is at least 4 robust standard deviations of its own variation and of the variation of the other areas that day. The change also needs at least 2 points for the home share and 1.5 points for trips of 10 km or more. One area needs 2 days in a row. A one-day change counts when 3 or more neighbouring areas show it.
+- `data/derived/quality.json` holds, for each country, the number of areas and the share of area-days with a negative value in the last 90 days. The page calculates the badge from the series on screen.
 - `.github/workflows/update.yml` runs the script every day at 03:17 UTC. It checks the result, commits the data, and opens an issue if a step fails. GitHub Pages deploys each new commit.
 - `index.html` and the files in `assets/` make the dashboard. The project has no build step. The d3 library (version 7.9.0) is in the repository.
 

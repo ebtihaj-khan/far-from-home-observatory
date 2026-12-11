@@ -6,7 +6,7 @@
 <title>Far from home observatory</title>
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
 <link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=21">
+<link rel="stylesheet" href="assets/style.css?v=22">
 </head>
 <body>
 <div class="wrap">
@@ -150,6 +150,7 @@
       <p>Each day, each area reports the share of phone pings at four distances from the home of the device. "0 km" means the device was at home. The four shares add up to about 100%. A few values are slightly below zero. These values are probably privacy noise. The dashboard shows them as given.</p>
       <p>The dashboard shows each country as the plain average of a fixed set of its smallest administrative areas (GADM level 2 where available). An area joins the set when it has data on at least 90% of days. This keeps the average stable when areas appear or disappear. The average has no population weight. The data has no counts of people. A comparison shows how movement differs between places. It does not show how many people moved.</p>
       <p>"Change from usual" compares each day with the same weekday from 8 Sep to 5 Oct 2026. The result is in percentage points. The difference between points and percent matters for the long-trip bands. A share of 0.5% that rises to 0.6% has moved 0.1 points. "10 km or more" adds the 10–100 km and 100+ km shares. Seasonal change and public holidays also move the result.</p>
+      <p>The data quality badge has three levels. It looks at the last 90 days of the series on screen. It measures how far the daily value jumps around its usual level for the weekday, as a share of the value. High means 3% or less. Medium means 10% or less. Low means more than 10%. Negative values on 5% or more of the days give Low. 7 or more missing days lower the rating by one level. The badge shows how much a single day can mislead. It does not show whether the data is correct.</p>
       <p>"Local hotspots" compare each area with its own usual level for the weekday. They also remove the change of the whole country and the change of the other areas on the same day. Neighbouring areas are areas that share the same parent region in the GADM code. A hotspot shows that something differed locally. The data does not show why.</p>
       <p>Rankings and the world average exclude countries and territories with fewer than 20 areas. Their values are very noisy. The table shows these countries when you clear the box.</p>
       <p>Districts are GADM units. A city such as Karachi appears as a district. Small areas are noisier than countries. Some districts have the same name. The district list then shows the area code.</p>
@@ -162,6 +163,6 @@
   </footer>
 </div>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=20"></script>
+<script src="assets/app.js?v=22"></script>
 </body>
 </html>

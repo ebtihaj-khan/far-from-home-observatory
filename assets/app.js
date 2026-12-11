@@ -7,7 +7,7 @@ const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const wdIdx = (t) => (new Date(t).getUTCDay() + 6) % 7;
 const $ = (id) => document.getElementById(id);
 const pct1 = d3.format('.1%'), pct2 = d3.format('.2%'), pp = d3.format('+.1f');
-const utc = d3.utcParse('%Y-%m-%d'), fmtD = d3.utcFormat('%d %b'), fmtDY = d3.utcFormat('%d %b %Y');
+const utc = d3.utcParse('%Y-%m-%d'), fmtD = d3.utcFormat('%d %b'), fmtDY = d3.utcFormat('%d %b %Y'), fmtDW = d3.utcFormat('%A %d %b %Y');
 const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const MAX_PLACES = 8, MIN_AREAS = 20;
@@ -21,7 +21,7 @@ const countries = {}, nAreas = {}, areaCache = {};
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let state = { series: null, labels: null, maps: null };
 let editing = -1, editor = null;
-let hotData = null, hotIso = null;
+let hotData = null, hotIso = null, qualData = null;
 let evOwn = {}, evShared = new Map(), evMeta = null, evOn = true;
 let anoms = [], syncDays = [], worldSeries = null, worldAreas = 0, ranked = [], stats = [];
 let band = 0, view = 'level', smooth = true, sortKey = 'home', sortDir = -1, token = 0, drewOnce = false;
@@ -99,6 +99,58 @@ function txt(tag, text, cls) { const e = document.createElement(tag); e.textCont
 function div(cls) { const e = document.createElement('div'); if (cls) e.className = cls; return e; }
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
+/* ---------- data quality ---------- */
+const QUAL = ['Low', 'Medium', 'High'];
+/* Rates the series on screen. Noise = the typical jump of the daily value around the usual level for
+   its weekday, relative to the size of the value. Negative values and missing days lower the rating. */
+function quality(s, b) {
+  const end = +utc(meta.last_date), from = end - 89 * DAY, idx = [];
+  for (let i = 0; i < s.x.length; i++) if (s.x[i] >= from && s.x[i] <= end && !isNaN(s.y[i][b])) idx.push(i);
+  if (idx.length < 28) return null;
+  const by = Array.from({ length: 7 }, () => []);
+  idx.forEach((i) => by[wdIdx(s.x[i])].push(s.y[i][b]));
+  if (by.some((a) => a.length < 3)) return null;
+  const med = by.map((a) => d3.median(a)), res = idx.map((i) => s.y[i][b] - med[wdIdx(s.x[i])]);
+  const sigma = 1.4826 * d3.median(res.map(Math.abs)), level = Math.abs(d3.median(idx.map((i) => s.y[i][b])));
+  const rel = sigma / Math.max(level, 0.005);
+  const neg = idx.filter((i) => s.y[i][b] < 0).length / idx.length;
+  const missing = Math.max(0, Math.round((s.x[idx[idx.length - 1]] - s.x[idx[0]]) / DAY) + 1 - idx.length);
+  let lvl = rel <= 0.03 ? 2 : rel <= 0.1 ? 1 : 0;
+  if (neg >= 0.05) lvl = 0;
+  if (missing >= 7) lvl = Math.max(0, lvl - 1);
+  return { lvl, rel, sigma: sigma * 100, neg, missing };
+}
+function qualText(q, b, place) {
+  if (!q) return 'Data quality: not enough data to rate the ' + SHORT[b] + ' share.';
+  const lines = ['Data quality: ' + QUAL[q.lvl] + ' for the ' + SHORT[b] + ' share.',
+    'Daily values vary by about ±' + q.sigma.toFixed(2) + ' points around the usual level for the weekday. That is ' + (q.rel * 100).toFixed(1) + '% of the value.'];
+  if (q.neg > 0) lines.push((q.neg * 100).toFixed(0) + '% of days have a negative value.');
+  if (q.missing > 0) lines.push(q.missing + ' day' + (q.missing > 1 ? 's' : '') + ' missing in the last 90 days.');
+  const c = qualData && place && qualData.countries[place.iso];
+  if (c) {
+    lines.push(place.area ? 'This is one area. Single areas are noisier than the country average.' : 'The country value averages ' + (countries[place.iso] ? nAreas[place.iso] : c.panel) + ' of ' + c.areas + ' areas.');
+    if (c.neg >= 0.01) lines.push((c.neg * 100).toFixed(0) + '% of district days in this country have a negative value, so single districts are very noisy.');
+  }
+  return lines.join('\n');
+}
+function badge(q, withWord, tip) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElement('span');
+  s.className = 'qb'; s.title = tip || '';
+  s.setAttribute('role', 'img'); s.setAttribute('aria-label', q ? 'Data quality ' + QUAL[q.lvl] : 'Data quality not rated');
+  if (!q) { s.append(txt('span', '—')); return s; }
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', '16'); svg.setAttribute('height', '12'); svg.setAttribute('viewBox', '0 0 16 12'); svg.setAttribute('aria-hidden', 'true');
+  [0, 1, 2].forEach((k) => {
+    const r = document.createElementNS(NS, 'rect');
+    r.setAttribute('x', k * 6); r.setAttribute('width', 4); r.setAttribute('y', 12 - (4 + k * 4)); r.setAttribute('height', 4 + k * 4); r.setAttribute('rx', 1); r.setAttribute('fill', 'currentColor');
+    if (k > q.lvl) r.setAttribute('opacity', '0.25');
+    svg.append(r);
+  });
+  s.append(svg);
+  if (withWord) s.append(txt('span', QUAL[q.lvl], 'qw'));
+  return s;
+}
+
 /* ---------- ring glyph: the split by distance from home ---------- */
 function ring(shares, color, size) {
   const s = shares.map((v) => (isNaN(v) ? 0 : Math.max(0, v))), tot = d3.sum(s) || 1, r = size / 2;
@@ -126,7 +178,7 @@ function computeStats() {
     const s = countries[iso];
     const now = [0, 1, 2, 3].map((b) => meanWin(s, b, end, 7));
     const prev = meanWin(s, 0, end - 7 * DAY, 7), wk = weekly(s);
-    return { iso, name: names[iso] || iso, now, chg: (now[0] - prev) * 100, n: nAreas[iso], swing: wk ? wk.swing : NaN, peak: wk ? WD[wk.peak] : '—' };
+    return { iso, name: names[iso] || iso, now, chg: (now[0] - prev) * 100, n: nAreas[iso], swing: wk ? wk.swing : NaN, peak: wk ? WD[wk.peak] : '—', q: quality(s, 0), neg: qualData && qualData.countries[iso] ? qualData.countries[iso].neg : NaN };
   }).filter((r) => !isNaN(r.now[0]));
   ranked = stats.filter((r) => r.n >= MIN_AREAS);
   const acc = new Map();
@@ -169,6 +221,7 @@ function renderBar() {
     const label = state.labels && state.labels[i] ? state.labels[i] : placeName(p, null);
     b.setAttribute('aria-label', 'Edit ' + label);
     b.append(ring(state.series && state.series[i] ? shares7(state.series[i]) : [0.4, 0.55, 0.04, 0.01], PCOL[i], 22), txt('span', label, 'lab'));
+    if (state.series && state.series[i]) { const q = quality(state.series[i], band); b.append(badge(q, false, qualText(q, band, p))); }
     b.title = label;
     b.onclick = () => (editing === i ? closeEditor() : openEditor(i));
     w.append(b);
@@ -367,7 +420,7 @@ function drawCompare(series, labels) {
         const p = l.pts[bis(l.pts, t)];
         if (!p) { dots[i].style('display', 'none'); return; }
         dots[i].style('display', null).attr('cx', x(p.x)).attr('cy', y(p.y));
-        if (cx === null) { cx = x(p.x); head = fmtDY(new Date(p.x)); firstX = p.x; }
+        if (cx === null) { cx = x(p.x); head = fmtDW(new Date(p.x)) + (wdIdx(p.x) >= 5 ? ' (weekend)' : ''); firstX = p.x; }
         rows.push({ c: l.col, t: short(l.name, 22), v: fmtPoint(smooth ? p.y : p.raw) });
         const eo = showEv && !places[i].area && evOwn[places[i].iso] && evOwn[places[i].iso].get(p.x);
         if (eo) extra.push({ c: l.col, t: short(l.name, 16) + ' unusual day', v: fmtDev(eo.res) + ' pts vs usual' });
@@ -400,8 +453,23 @@ function drawCompareTable(series, labels) {
     });
     tb.append(r);
   }
+  const qr = document.createElement('tr'), qs = series.map((s) => quality(s, band));
+  qr.append(txt('td', 'Data quality, ' + SHORT[band]));
+  qs.forEach((q, i) => {
+    const td = document.createElement('td');
+    td.append(badge(q, true, qualText(q, band, places[i])));
+    if (q) td.append(txt('span', '±' + q.sigma.toFixed(2) + ' pts a day', 'cellsub'));
+    qr.append(td);
+  });
+  tb.append(qr);
   t.append(tb);
   const note = $('cmpNote'); clear(note);
+  const lowNotes = () => qs.forEach((q, i) => {
+    if (!q || q.lvl > 0) return;
+    const e = div(); e.style.setProperty('--c', PCOL[i]);
+    e.textContent = labels[i] + ' has low data quality on the ' + SHORT[band] + ' share. Treat small changes as noise.';
+    note.append(e);
+  });
   if (chg) {
     series.forEach((s, i) => {
       const d = devWin(s, band, end, 7), e = div(); e.style.setProperty('--c', PCOL[i]);
@@ -410,6 +478,7 @@ function drawCompareTable(series, labels) {
         : labels[i] + (Math.abs(d) < 0.05 ? ' is at its usual level' : ' is ' + Math.abs(d).toFixed(1) + ' points ' + (d >= 0 ? 'above' : 'below') + ' its usual level') + ' on the ' + SHORT[band] + ' share, latest 7 days.';
       note.append(e);
     });
+    lowNotes();
     return;
   }
   const base = meanWin(series[0], band, end, 7);
@@ -420,6 +489,7 @@ function drawCompareTable(series, labels) {
     s.textContent = labels[i] + ' is ' + Math.abs(d * 100).toFixed(1) + ' points ' + (d >= 0 ? 'above' : 'below') + ' ' + labels[0] + ' on the ' + SHORT[band] + ' share, latest 7 days.';
     note.append(s);
   }
+  lowNotes();
 }
 
 /* ---------- headline figures ---------- */
@@ -653,8 +723,8 @@ function drawRankShift() {
 }
 function drawTable() {
   const t = $('allTable'); clear(t);
-  const cols = [['name', 'Country'], ['n', 'Areas'], ['home', '0 km'], ['short', '0–10 km'], ['mid', '10–100 km'], ['far', '100+ km'], ['chg', 'Change (pts)'], ['swing', 'Swing (pts)'], ['peak', 'Peak day']];
-  const val = (r, k) => ({ name: r.name, n: r.n, home: r.now[0], short: r.now[1], mid: r.now[2], far: r.now[3], chg: r.chg, swing: r.swing, peak: r.peak })[k];
+  const cols = [['name', 'Country'], ['n', 'Areas'], ['home', '0 km'], ['short', '0–10 km'], ['mid', '10–100 km'], ['far', '100+ km'], ['chg', 'Change (pts)'], ['swing', 'Swing (pts)'], ['peak', 'Peak day'], ['qual', 'Quality'], ['neg', 'Negative district values']];
+  const val = (r, k) => ({ name: r.name, n: r.n, home: r.now[0], short: r.now[1], mid: r.now[2], far: r.now[3], chg: r.chg, swing: r.swing, peak: r.peak, qual: r.q ? r.q.lvl + 1 - Math.min(r.q.rel, 1) / 2 : -1, neg: r.neg })[k];
   const th = document.createElement('thead'), tr = document.createElement('tr');
   cols.forEach(([k, h]) => {
     const c = txt('th', h + (sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '')); c.className = 'sortable'; c.tabIndex = 0;
@@ -671,6 +741,8 @@ function drawTable() {
   rows.forEach((r) => {
     const row = document.createElement('tr'); row.className = 'click'; row.tabIndex = 0;
     [r.name, String(r.n), pct1(r.now[0]), pct1(r.now[1]), pct2(r.now[2]), pct2(r.now[3]), isNaN(r.chg) ? '—' : pp(r.chg), isNaN(r.swing) ? '—' : r.swing.toFixed(1), r.peak].forEach((v) => row.append(txt('td', v)));
+    const qc = document.createElement('td'); qc.append(badge(r.q, true, qualText(r.q, 0, { iso: r.iso, area: '' }))); row.append(qc);
+    row.append(txt('td', isNaN(r.neg) ? '—' : (r.neg * 100).toFixed(r.neg > 0 && r.neg < 0.01 ? 1 : 0) + '%'));
     row.onclick = () => setFirst(r.iso);
     row.onkeydown = (e) => { if (e.key === 'Enter') setFirst(r.iso); };
     tb.append(row);
@@ -742,6 +814,7 @@ async function init() {
     names = nm;
     loadEventsData(await fetchJSON('data/derived/events.json').catch(() => null));
     hotData = await fetchJSON('data/derived/hotspots.json').catch(() => null);
+    qualData = await fetchJSON('data/derived/quality.json').catch(() => null);
     for (const iso of Object.keys(cs)) { countries[iso] = mkSeries(cs[iso].dates, cs[iso].v); nAreas[iso] = cs[iso].n || 0; }
   } catch (e) {
     $('lede').textContent = 'The data could not be loaded. ' + e.message;
