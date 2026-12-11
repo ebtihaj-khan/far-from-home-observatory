@@ -692,6 +692,158 @@ function drawHotspots() {
   t.append(tb);
 }
 
+/* ---------- area by date heatmap ---------- */
+const HEAT_MAX_ROWS = 600;
+let heatIso = null, heatMode = null, heatRemove = true, heatToken = 0, heatCache = null;
+const parentOf = (id) => id.split('_')[0].split('.').slice(0, -1).join('.');
+function heatPalette() {
+  const css = getComputedStyle(document.documentElement), c = (k) => css.getPropertyValue(k).trim();
+  const lo = d3.interpolateRgb(c('--raised'), c('--pos')), hi = d3.interpolateRgb(c('--raised'), c('--neg')), pal = [];
+  for (let k = -64; k <= 64; k++) pal.push(k < 0 ? lo(-k / 64) : hi(k / 64));
+  return pal;
+}
+function buildHeatSelect() {
+  const sel = $('heatCountry'); clear(sel);
+  sel.append(new Option('Choose a country', ''));
+  ranked.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((r) => sel.append(new Option(r.name, r.iso)));
+  sel.onchange = () => { heatIso = sel.value || null; heatMode = null; drawHeatmap(); };
+  $('heatRows').onchange = (e) => { heatMode = e.target.value; drawHeatmap(); };
+  $('heatRemove').onchange = (e) => { heatRemove = e.target.checked; drawHeatmap(); };
+}
+/* One row per area (or per region) and one column per day. Values are points above or below the usual level. */
+function heatMatrix(iso, areaMap) {
+  const xs = countries[iso].x, nC = xs.length, col = new Map(xs.map((t, i) => [t, i]));
+  const finest = d3.max([...areaMap.values()], (a) => a.level);
+  let rows = [];
+  for (const a of areaMap.values()) {
+    if (a.level !== finest) continue;
+    const u = usual(a.series, band);
+    if (!u) continue;
+    const dev = new Float32Array(nC).fill(NaN), lvl = new Float32Array(nC).fill(NaN);
+    let have = 0;
+    a.series.x.forEach((t, i) => {
+      const c = col.get(t), v = a.series.y[i][band];
+      if (c !== undefined && !isNaN(v)) { dev[c] = (v - u[wdIdx(t)]) * 100; lvl[c] = v; have++; }
+    });
+    if (have >= 0.5 * nC) rows.push({ id: a.id, name: a.name, dev, lvl });
+  }
+  rows.sort((p, q) => p.id.localeCompare(q.id, undefined, { numeric: true }));
+  const nAreas = rows.length;
+  if (heatRemove) {
+    for (let c = 0; c < nC; c++) {
+      const vals = []; rows.forEach((r) => { if (!isNaN(r.dev[c])) vals.push(r.dev[c]); });
+      if (vals.length < 10) continue;
+      const m = d3.median(vals); rows.forEach((r) => { if (!isNaN(r.dev[c])) r.dev[c] -= m; });
+    }
+  }
+  const groups = d3.group(rows, (r) => parentOf(r.id));
+  const canRegions = groups.size >= 3 && groups.size < nAreas;
+  const canAreas = nAreas <= HEAT_MAX_ROWS;
+  let mode = heatMode === 'regions' && canRegions ? 'regions' : heatMode === 'areas' && canAreas ? 'areas' : (canAreas ? 'areas' : 'regions');
+  if (mode === 'regions' && !canRegions) mode = 'areas';
+  if (mode === 'regions') {
+    rows = [...groups.entries()].sort((p, q) => p[0].localeCompare(q[0], undefined, { numeric: true })).map(([pid, mem]) => {
+      const dev = new Float32Array(nC).fill(NaN), lvl = new Float32Array(nC).fill(NaN);
+      for (let c = 0; c < nC; c++) {
+        let t = 0, l = 0, k = 0;
+        mem.forEach((r) => { if (!isNaN(r.dev[c])) { t += r.dev[c]; l += r.lvl[c]; k++; } });
+        if (k >= 0.5 * mem.length) { dev[c] = t / k; lvl[c] = l / k; }
+      }
+      return { id: pid, name: 'Region ' + pid + ', ' + mem.length + ' areas', dev, lvl, example: mem.slice(0, 3).map((r) => r.name).join(', ') };
+    });
+  }
+  const vals = []; rows.forEach((r) => r.dev.forEach((v) => { if (!isNaN(v)) vals.push(Math.abs(v)); }));
+  vals.sort((a, b) => a - b);
+  const q = vals.length ? d3.quantileSorted(vals, 0.98) : 1, floor = band <= 1 ? 1 : 0.5;
+  return { rows, mode, nAreas, canRegions, canAreas, xs, col, clip: Math.max(floor, Math.ceil(q * 2) / 2) };
+}
+function renderHeat(box, M, iso) {
+  clear(box);
+  const rows = M.rows, n = rows.length, xs = M.xs, pal = heatPalette();
+  const W = Math.max(box.clientWidth, 320), plotH = Math.max(140, Math.min(560, n * 6)), rowH = plotH / n, labels = rowH >= 11;
+  const m = { l: labels ? 150 : 10, r: 10, t: 16, b: 26 }, H = m.t + plotH + m.b, dpr = window.devicePixelRatio || 1;
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  cv.setAttribute('role', 'img');
+  cv.setAttribute('aria-label', 'Heatmap of the change from the usual ' + SHORT[band] + ' share for each ' + (M.mode === 'regions' ? 'region' : 'area') + ' of ' + (names[iso] || iso) + ', by day. Colour shows points below or above the usual level. The unusual days and hotspots tables give the same findings as text.');
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim(), ink2 = css.getPropertyValue('--ink2').trim(), axis = css.getPropertyValue('--axis').trim();
+  const t0 = xs[0], t1 = xs[xs.length - 1], days = Math.round((t1 - t0) / DAY) + 1, dayW = (W - m.l - m.r) / days;
+  const xAt = (t) => m.l + ((t - t0) / DAY) * dayW;
+  for (let r = 0; r < n; r++) {
+    const y = m.t + r * rowH, dev = rows[r].dev;
+    for (let c = 0; c < xs.length; c++) {
+      const v = dev[c];
+      if (isNaN(v)) continue;
+      ctx.fillStyle = pal[Math.max(-64, Math.min(64, Math.round((v / M.clip) * 64))) + 64];
+      ctx.fillRect(xAt(xs[c]), y, dayW + 0.6, rowH + 0.6);
+    }
+  }
+  ctx.font = '12px Barlow, sans-serif'; ctx.fillStyle = ink2;
+  if (labels) { ctx.textAlign = 'right'; rows.forEach((r, i) => ctx.fillText(short(r.name, 22), m.l - 6, m.t + i * rowH + rowH / 2 + 4)); }
+  const sc = d3.scaleUtc().domain([new Date(t0), new Date(t1)]).range([m.l + dayW / 2, W - m.r - dayW / 2]);
+  ctx.textAlign = 'center'; ctx.strokeStyle = axis; ctx.lineWidth = 1;
+  let lastX = -1e9;
+  sc.ticks(Math.max(2, Math.floor((W - m.l - m.r) / 80))).forEach((d) => {
+    const x = sc(d); if (x - lastX < 62) return; lastX = x;
+    ctx.beginPath(); ctx.moveTo(x, m.t + plotH); ctx.lineTo(x, m.t + plotH + 4); ctx.stroke(); ctx.fillText(fmtD(d), x, m.t + plotH + 18);
+  });
+  const evs = band === 0 && evOn && evOwn[iso];
+  if (evs) {
+    ctx.fillStyle = ink;
+    evs.forEach((_, t) => { const x = xAt(t) + dayW / 2; ctx.beginPath(); ctx.moveTo(x - 4, 3); ctx.lineTo(x + 4, 3); ctx.lineTo(x, 11); ctx.closePath(); ctx.fill(); });
+  }
+  box.append(cv);
+  const hl = div('heathl'); hl.hidden = true; box.append(hl);
+  const tip = tipFor(box);
+  const out = () => { hl.hidden = true; tip.hidden = true; };
+  cv.onpointerleave = out;
+  cv.onpointermove = (ev) => {
+    const rc = cv.getBoundingClientRect(), px = ev.clientX - rc.left, py = ev.clientY - rc.top;
+    const ci = Math.floor((px - m.l) / dayW), ri = Math.floor((py - m.t) / rowH);
+    if (ci < 0 || ci >= days || ri < 0 || ri >= n) return out();
+    const t = t0 + ci * DAY, idx = M.col.get(t), row = rows[ri];
+    if (idx === undefined || isNaN(row.dev[idx])) return out();
+    hl.hidden = false; hl.style.left = m.l + ci * dayW + 'px'; hl.style.top = m.t + ri * rowH + 'px'; hl.style.width = Math.max(dayW, 2) + 'px'; hl.style.height = Math.max(rowH, 2) + 'px';
+    const tr = [{ t: short(row.name, 34), v: '' }, { t: heatRemove ? 'Beyond the country' : 'Change from usual', v: fmtDev(row.dev[idx]) + ' pts' }, { t: 'Level', v: fmtVal(row.lvl[idx], band) }];
+    if (row.example) tr.push({ t: 'For example', v: short(row.example, 30) });
+    showTip(box, tip, px, py, fmtDW(new Date(t)) + (wdIdx(t) >= 5 ? ' (weekend)' : ''), tr);
+  };
+  const lg = $('heatLegend'); clear(lg);
+  const bar = div('grad'); bar.style.background = 'linear-gradient(to right,' + [0, 16, 32, 48, 64, 80, 96, 112, 128].map((k) => pal[k]).join(',') + ')';
+  const cl = M.clip === 1 ? '1 point' : M.clip + ' points';
+  lg.append(txt('span', 'At least ' + cl + ' below usual'), bar, txt('span', 'At least ' + cl + ' above usual'));
+  const note = $('heatNote'); clear(note);
+  note.append(txt('div', M.mode === 'regions' ? 'Each row is one region, the mean of its areas. ' + (names[iso] || iso) + ' has ' + M.nAreas + ' areas.' : 'Each row is one area. ' + (names[iso] || iso) + ' has ' + M.nAreas + ' areas.'));
+  note.append(txt('div', heatRemove ? 'The chart removes the change of the whole country on each day. Clear the box to see it.' : 'The colours include the change of the whole country. Tick the box to see only the local differences.'));
+  note.append(txt('div', 'Empty columns are days with no data.'));
+  if (evs) note.append(txt('div', 'Triangles above the chart mark days when the whole country was unusual.'));
+  const qc = qualData && qualData.countries[iso];
+  if (qc && qc.neg >= 0.1) note.append(txt('div', (qc.neg * 100).toFixed(0) + '% of area days in this country have a negative value. Expect speckle in single rows.'));
+}
+async function drawHeatmap() {
+  const my = ++heatToken, sel = $('heatCountry'), iso = heatIso || places[0].iso, box = $('heatChart');
+  sel.value = [...sel.options].some((o) => o.value === iso) ? iso : '';
+  const rowsSel = $('heatRows');
+  if (!sel.value) { clear(box); box.append(txt('p', 'Choose a country with at least ' + MIN_AREAS + ' areas.', 'loading')); clear($('heatLegend')); clear($('heatNote')); rowsSel.disabled = true; return; }
+  const key = [sel.value, band, heatRemove, heatMode].join('|');
+  let M = heatCache && heatCache.key === key ? heatCache.M : null;
+  if (!M) {
+    clear(box); box.append(txt('p', 'Loading areas…', 'loading'));
+    const map = await loadAreas(sel.value).catch(() => null);
+    if (my !== heatToken) return;
+    if (!map || !map.size) { clear(box); box.append(txt('p', 'No area data for this country.', 'loading')); return; }
+    M = heatMatrix(sel.value, map);
+    heatCache = { key, M };
+  }
+  clear(rowsSel);
+  if (M.canAreas) rowsSel.append(new Option('Areas', 'areas'));
+  if (M.canRegions) rowsSel.append(new Option('Regions', 'regions'));
+  rowsSel.value = M.mode; rowsSel.disabled = rowsSel.options.length < 2;
+  $('heatRemove').checked = heatRemove;
+  renderHeat(box, M, sel.value);
+}
+
 function hbar(el, rows, fmt, fillFn, strokeFn, diverge) {
   clear(el);
   if (!rows.length) return;
@@ -782,6 +934,7 @@ async function update() {
   drawSpread(maps);
   drawAnoms();
   drawHotspots();
+  drawHeatmap();
   drawRankShift();
 }
 function lede() {
@@ -835,6 +988,7 @@ async function init() {
     $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && editing >= 0) closeEditor(); });
     buildHotSelect();
+    buildHeatSelect();
     drawTable();
     update();
     window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); $('view').value = view; closeEditor(); update(); });

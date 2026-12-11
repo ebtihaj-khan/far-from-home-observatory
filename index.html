@@ -6,7 +6,7 @@
 <title>Far from home observatory</title>
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
 <link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=22">
+<link rel="stylesheet" href="assets/style.css?v=23">
 </head>
 <body>
 <div class="wrap">
@@ -112,6 +112,23 @@
       </div>
     </section>
 
+    <section class="sec" id="heatmap">
+      <div class="rail">
+        <h2>Area by date</h2>
+        <p>This chart shows every area of one country, day by day. Each row is an area. Each column is a day. The colour shows how far the area was from its usual level for that weekday, in percentage points. Blue is below usual. Red is above usual. A block of colour across neighbouring rows shows a regional event. A vertical stripe shows an event that touched the whole country. By default the chart removes the change of the whole country, so that local differences stand out. The chart uses the distance band that you chose in the top bar. A country with more than 600 areas shows one row for each region.</p>
+        <div class="find" id="heatNote"></div>
+      </div>
+      <div class="body">
+        <div class="tools">
+          <label>Country <select id="heatCountry" class="sel"></select></label>
+          <label>Rows <select id="heatRows" class="sel"></select></label>
+          <label><input type="checkbox" id="heatRemove" checked> Remove the change of the whole country</label>
+        </div>
+        <div class="chart heat" id="heatChart" aria-live="polite"></div>
+        <div class="heatlegend" id="heatLegend"></div>
+      </div>
+    </section>
+
     <section class="sec" id="rankings">
       <div class="rail">
         <h2>Rankings</h2>
@@ -163,6 +180,6 @@
   </footer>
 </div>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=22"></script>
+<script src="assets/app.js?v=25"></script>
 </body>
 </html>

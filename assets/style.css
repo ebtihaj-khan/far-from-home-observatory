@@ -117,6 +117,11 @@ tbody tr.click:hover td{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .chipmain .qb{margin-left:2px}
 #cmpTable td .qb{justify-content:flex-end}
 #allTable th:nth-last-child(2),#allTable td:nth-last-child(2){text-align:left}
+.heat{min-height:160px}
+.heat canvas{display:block;max-width:100%}
+.heathl{position:absolute;pointer-events:none;border:1.5px solid var(--ink);box-sizing:border-box;z-index:2}
+.heatlegend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px;color:var(--ink2);margin-top:8px}
+.heatlegend .grad{height:10px;width:200px;border-radius:2px;border:1px solid var(--rule)}
 .chartnote{margin:6px 0 10px;font-size:13.5px;color:var(--ink2);max-width:70ch}
 .chartnote:empty{display:none}
 #cmpTable.dense{font-size:13.5px}
