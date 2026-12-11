@@ -1,4 +1,4 @@
-# Far from home observatory
+# Global Mobility Index
 
 This dashboard shows how far people travel from home. It uses the Movement Distribution data from Meta Data for Good, published on the Humanitarian Data Exchange (HDX).
 

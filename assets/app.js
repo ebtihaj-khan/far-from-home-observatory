@@ -1062,6 +1062,8 @@ async function update() {
   drawRankShift();
 }
 function lede() {
+  $('introCountries').textContent = String(meta.n_countries);
+  if (qualData) { const t = d3.sum(Object.values(qualData.countries), (c) => c.areas); $('introAreas').textContent = d3.format(',')(Math.round(t / 1000) * 1000); }
   const hi = ranked.slice().sort((a, b) => b.now[0] - a.now[0]);
   const avg = d3.mean(ranked, (r) => r.now[0]);
   $('lede').textContent = 'Across ' + ranked.length + ' countries with at least ' + MIN_AREAS + ' areas, ' + pct1(avg) + ' of pings came from people at home in the latest 7 days. Highest is ' + hi[0].name + ' at ' + pct1(hi[0].now[0]) + ', lowest ' + hi[hi.length - 1].name + ' at ' + pct1(hi[hi.length - 1].now[0]) + '.';

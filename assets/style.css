@@ -40,6 +40,11 @@ button,select,input{font:inherit;color:inherit}
 .lede{margin:0;max-width:64ch;font-size:17px;line-height:1.45}
 .through{margin:6px 0 0;color:var(--ink2);font-size:13.5px}
 
+/* intro */
+.intro{max-width:74ch;margin:2px 0 22px}
+.intro h2{font:600 22px/1.2 var(--cond);margin:0 0 6px}
+.intro p{margin:0 0 8px;font-size:16px;line-height:1.55}
+
 /* sticky place bar */
 .barwrap{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--rule);margin:0 -20px;padding:0 20px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 0}
