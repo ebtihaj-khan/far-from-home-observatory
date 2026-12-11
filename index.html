@@ -6,7 +6,7 @@
 <title>Far from home observatory</title>
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
 <link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=17">
+<link rel="stylesheet" href="assets/style.css?v=18">
 </head>
 <body>
 <div class="wrap">
@@ -30,6 +30,13 @@
             <option value="1">0–10 km</option>
             <option value="2">10–100 km</option>
             <option value="3">100+ km</option>
+            <option value="4">10 km or more</option>
+          </select>
+        </label>
+        <label>Show
+          <select id="view" class="sel">
+            <option value="level">Share of pings</option>
+            <option value="change">Change from usual</option>
           </select>
         </label>
         <label><input type="checkbox" id="smooth" checked> 7-day average</label>
@@ -42,7 +49,7 @@
     <section class="sec first" id="compare">
       <div class="rail">
         <h2>Compare places</h2>
-        <p>This chart shows the share of phone pings at each distance from the home of the device. Choose up to eight places in the bar above. A place is a whole country or one district.</p>
+        <p id="cmpIntro">This chart shows the share of phone pings at each distance from the home of the device. Choose up to eight places in the bar above. A place is a whole country or one district.</p>
         <div class="find" id="cmpNote"></div>
       </div>
       <div class="body">
@@ -128,7 +135,8 @@
     <details class="how">
       <summary>How to read this</summary>
       <p>Each day, each area reports the share of phone pings at four distances from the home of the device. "0 km" means the device was at home. The four shares add up to about 100%. A few values are slightly below zero. These values are probably privacy noise. The dashboard shows them as given.</p>
-      <p>The dashboard shows each country as the plain average of its smallest administrative areas (GADM level 2 where available). The average has no population weight. The data has no counts of people. A comparison shows how movement differs between places. It does not show how many people moved.</p>
+      <p>The dashboard shows each country as the plain average of a fixed set of its smallest administrative areas (GADM level 2 where available). An area joins the set when it has data on at least 90% of days. This keeps the average stable when areas appear or disappear. The average has no population weight. The data has no counts of people. A comparison shows how movement differs between places. It does not show how many people moved.</p>
+      <p>"Change from usual" compares each day with the same weekday from 8 Sep to 5 Oct 2026. The result is in percentage points. The difference between points and percent matters for the long-trip bands. A share of 0.5% that rises to 0.6% has moved 0.1 points. "10 km or more" adds the 10–100 km and 100+ km shares. Seasonal change and public holidays also move the result.</p>
       <p>Rankings and the world average exclude countries and territories with fewer than 20 areas. Their values are very noisy. The table shows these countries when you clear the box.</p>
       <p>Districts are GADM units. A city such as Karachi appears as a district. Small areas are noisier than countries. Some districts have the same name. The district list then shows the area code.</p>
       <p>HDX removed its two August files. The first weeks of August come from the original downloads. The data for August is sparse, with 15 days in the month.</p>
@@ -140,6 +148,6 @@
   </footer>
 </div>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=15"></script>
+<script src="assets/app.js?v=17"></script>
 </body>
 </html>

@@ -1,7 +1,8 @@
 (function () {
 'use strict';
 const DAY = 864e5;
-const SHORT = ['0 km', '0–10 km', '10–100 km', '100+ km'];
+const SHORT = ['0 km', '0–10 km', '10–100 km', '100+ km', '10 km or more'];
+const BASE = ['2026-09-08', '2026-10-05'];  // 4 full weeks. Each weekday appears 4 times.
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const wdIdx = (t) => (new Date(t).getUTCDay() + 6) % 7;
 const $ = (id) => document.getElementById(id);
@@ -21,7 +22,7 @@ const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let state = { series: null, labels: null, maps: null };
 let editing = -1, editor = null;
 let anoms = [], syncDays = [], worldSeries = null, worldAreas = 0, ranked = [], stats = [];
-let band = 0, smooth = true, sortKey = 'home', sortDir = -1, token = 0, drewOnce = false;
+let band = 0, view = 'level', smooth = true, sortKey = 'home', sortDir = -1, token = 0, drewOnce = false;
 
 /* ---------- data ---------- */
 function fetchJSON(path) {
@@ -32,7 +33,11 @@ function fetchJSON(path) {
 }
 function mkSeries(dates, flat) {
   const y = [];
-  for (let i = 0; i < dates.length; i++) y.push([0, 1, 2, 3].map((b) => (flat[i * 4 + b] == null ? NaN : flat[i * 4 + b] / scale)));
+  for (let i = 0; i < dates.length; i++) {
+    const r = [0, 1, 2, 3].map((b) => (flat[i * 4 + b] == null ? NaN : flat[i * 4 + b] / scale));
+    r.push(r[2] + r[3]);
+    y.push(r);
+  }
   return { d: dates, x: dates.map((s) => +utc(s)), y };
 }
 function loadAreas(iso) {
@@ -70,6 +75,23 @@ function meanWin(s, b, end, days) {
   return c ? t / c : NaN;
 }
 const fmtVal = (v, b) => (isNaN(v) ? '—' : (b >= 2 ? pct2(v) : pct1(v)));
+const fmtDev = d3.format('+.2f');
+/* The usual level of a place: its mean for each weekday inside the reference window. */
+function usual(s, b) {
+  const t0 = +utc(BASE[0]), t1 = +utc(BASE[1]), sum = new Array(7).fill(0), cnt = new Array(7).fill(0);
+  for (let i = 0; i < s.x.length; i++) {
+    if (s.x[i] >= t0 && s.x[i] <= t1 && !isNaN(s.y[i][b])) { const w = wdIdx(s.x[i]); sum[w] += s.y[i][b]; cnt[w]++; }
+  }
+  return cnt.some((c) => c < 3) ? null : sum.map((t, w) => t / cnt[w]);
+}
+/* Mean difference from the usual level over a window, in percentage points. */
+function devWin(s, b, end, days) {
+  const u = usual(s, b);
+  if (!u) return NaN;
+  let t = 0, c = 0;
+  for (let i = 0; i < s.x.length; i++) if (s.x[i] > end - days * DAY && s.x[i] <= end && !isNaN(s.y[i][b])) { t += s.y[i][b] - u[wdIdx(s.x[i])]; c++; }
+  return c ? (t / c) * 100 : NaN;
+}
 function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
 function txt(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
 function div(cls) { const e = document.createElement('div'); if (cls) e.className = cls; return e; }
@@ -247,16 +269,23 @@ function showTip(el, tip, px, py, head, rows) {
   tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, py - 10) + 'px';
 }
 function smoothPoints(s, b) {
+  let val = (i) => s.y[i][b];
+  if (view === 'change') {
+    const u = usual(s, b);
+    if (!u) return [];
+    val = (i) => (s.y[i][b] - u[wdIdx(s.x[i])]) * 100;
+  }
   const pts = [];
   for (let i = 0; i < s.x.length; i++) {
     if (isNaN(s.y[i][b])) continue;
-    if (!smooth) { pts.push({ x: s.x[i], y: s.y[i][b], raw: s.y[i][b] }); continue; }
+    if (!smooth) { pts.push({ x: s.x[i], y: val(i), raw: val(i) }); continue; }
     let t = 0, c = 0;
-    for (let j = 0; j <= i; j++) if (s.x[j] > s.x[i] - 7 * DAY && !isNaN(s.y[j][b])) { t += s.y[j][b]; c++; }
-    pts.push({ x: s.x[i], y: t / c, raw: s.y[i][b] });
+    for (let j = 0; j <= i; j++) if (s.x[j] > s.x[i] - 7 * DAY && !isNaN(s.y[j][b])) { t += val(j); c++; }
+    pts.push({ x: s.x[i], y: t / c, raw: val(i) });
   }
   return pts;
 }
+const fmtPoint = (v) => (view === 'change' ? fmtDev(v) + ' pts' : fmtVal(v, band));
 
 /* ---------- compare chart and table ---------- */
 function drawCompare(series, labels) {
@@ -265,13 +294,17 @@ function drawCompare(series, labels) {
   const all = lines.flatMap((l) => l.pts);
   if (!all.length) { el.append(txt('p', 'No data for this selection.', 'loading')); return; }
   const W = Math.max(el.clientWidth, 300), wide = W > 560, H = 330, m = { t: 14, r: wide ? 124 : 14, b: 30, l: 52 };
-  const xs = d3.extent(all, (p) => p.x), ys = d3.extent(all, (p) => p.y), pad = (ys[1] - ys[0]) * 0.12 || 0.005;
+  const chg = view === 'change';
+  const xs = d3.extent(all, (p) => p.x), ys = d3.extent(chg ? all.map((p) => p.y).concat(0) : all.map((p) => p.y)), pad = (ys[1] - ys[0]) * 0.12 || (chg ? 0.2 : 0.005);
   const x = d3.scaleUtc().domain(xs).range([m.l, W - m.r]);
   const y = d3.scaleLinear().domain([ys[0] - pad, ys[1] + pad]).nice().range([H - m.b, m.t]);
-  const fy = ys[1] < 0.05 ? pct2 : pct1;
+  const fy = chg ? d3.format('+.1f') : (ys[1] < 0.05 ? pct2 : pct1);
   const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img')
-    .attr('aria-label', 'Line chart of the ' + SHORT[band] + ' share over time for ' + labels.join(', ') + '. The table below gives the latest values.');
+    .attr('aria-label', 'Line chart of the ' + (chg ? 'change from the usual level of the ' + SHORT[band] + ' share' : SHORT[band] + ' share') + ' over time for ' + labels.join(', ') + '. The table below gives the latest values.');
   axes(svg, x, y, W, H, m, fy);
+  if (chg) {
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--ink2)').style('stroke-width', 1.2);
+  }
   const animate = !drewOnce && !reduceMotion;
   const line = d3.line().x((p) => x(p.x)).y((p) => y(p.y));
   for (const l of lines) {
@@ -315,7 +348,7 @@ function drawCompare(series, labels) {
         if (!p) { dots[i].style('display', 'none'); return; }
         dots[i].style('display', null).attr('cx', x(p.x)).attr('cy', y(p.y));
         if (cx === null) { cx = x(p.x); head = fmtDY(new Date(p.x)); }
-        rows.push({ c: l.col, t: short(l.name, 22), v: fmtVal(smooth ? p.y : p.raw, band) });
+        rows.push({ c: l.col, t: short(l.name, 22), v: fmtPoint(smooth ? p.y : p.raw) });
       });
       if (cx === null) return;
       cross.style('display', null).select('line').attr('x1', cx).attr('x2', cx);
@@ -327,22 +360,33 @@ function drawCompareTable(series, labels) {
   const end = +utc(meta.last_date), t = $('cmpTable'); clear(t);
   t.classList.toggle('dense', labels.length > 4);
   const th = document.createElement('thead'), tr = document.createElement('tr');
-  tr.append(txt('th', 'Latest 7 days'));
+  const chg = view === 'change';
+  tr.append(txt('th', chg ? 'Latest 7 days, change from usual (points)' : 'Latest 7 days'));
   labels.forEach((l, i) => { const h = document.createElement('th'), d = txt('span', '', 'dot'); d.style.background = PCOL[i]; h.append(d, l); tr.append(h); });
   th.append(tr); t.append(th);
   const tb = document.createElement('tbody');
-  for (let b = 0; b < 4; b++) {
-    const vals = series.map((s) => meanWin(s, b, end, 7)), r = document.createElement('tr');
+  for (let b = 0; b < 5; b++) {
+    const vals = series.map((s) => (chg ? devWin(s, b, end, 7) : meanWin(s, b, end, 7))), r = document.createElement('tr');
     r.append(txt('td', SHORT[b]));
     vals.forEach((v, i) => {
-      const td = txt('td', fmtVal(v, b));
-      if (i > 0 && !isNaN(v - vals[0])) td.append(txt('span', pp((v - vals[0]) * 100), 'diff'));
+      const td = txt('td', chg ? (isNaN(v) ? '—' : fmtDev(v)) : fmtVal(v, b));
+      if (!chg && i > 0 && !isNaN(v - vals[0])) td.append(txt('span', pp((v - vals[0]) * 100), 'diff'));
       r.append(td);
     });
     tb.append(r);
   }
   t.append(tb);
   const note = $('cmpNote'); clear(note);
+  if (chg) {
+    series.forEach((s, i) => {
+      const d = devWin(s, band, end, 7), e = div(); e.style.setProperty('--c', PCOL[i]);
+      e.textContent = isNaN(d)
+        ? labels[i] + ' has too little data between ' + fmtDY(utc(BASE[0])) + ' and ' + fmtDY(utc(BASE[1])) + ' to set a usual level.'
+        : labels[i] + (Math.abs(d) < 0.05 ? ' is at its usual level' : ' is ' + Math.abs(d).toFixed(1) + ' points ' + (d >= 0 ? 'above' : 'below') + ' its usual level') + ' on the ' + SHORT[band] + ' share, latest 7 days.';
+      note.append(e);
+    });
+    return;
+  }
   const base = meanWin(series[0], band, end, 7);
   for (let i = 1; i < series.length; i++) {
     const d = meanWin(series[i], band, end, 7) - base;
@@ -565,7 +609,7 @@ function setFirst(iso) {
   $('compare').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
 }
 function saveHash() {
-  const p = new URLSearchParams({ p: places.map((x) => x.iso + (x.area ? ':' + x.area : '')).join(','), band: band });
+  const p = new URLSearchParams({ p: places.map((x) => x.iso + (x.area ? ':' + x.area : '')).join(','), band: band, view: view });
   history.replaceState(null, '', '#' + p.toString());
 }
 async function update() {
@@ -577,6 +621,9 @@ async function update() {
   const labels = places.map((p, i) => placeName(p, maps[i]));
   state = { series, labels, maps };
   renderBar();
+  $('cmpIntro').textContent = view === 'change'
+    ? 'This chart shows how far each place is from its usual level, in percentage points. The usual level is the mean for the same weekday from ' + fmtDY(utc(BASE[0])) + ' to ' + fmtDY(utc(BASE[1])) + '. Zero means no change. Choose up to eight places in the bar above.'
+    : 'This chart shows the share of phone pings at each distance from the home of the device. Choose up to eight places in the bar above. A place is a whole country or one district.';
   drawCompare(series, labels);
   drawCompareTable(series, labels);
   drawKpis();
@@ -605,7 +652,8 @@ function readHash() {
   }
   if (list.length === 1) list.push(list[0].iso === 'GBR' ? { iso: 'USA', area: '' } : { iso: 'GBR', area: '' });
   if (list.length) places.splice(0, places.length, ...list.slice(0, MAX_PLACES));
-  if (['0', '1', '2', '3'].includes(p.get('band'))) band = +p.get('band');
+  if (['0', '1', '2', '3', '4'].includes(p.get('band'))) band = +p.get('band');
+  view = p.get('view') === 'change' ? 'change' : 'level';
 }
 async function init() {
   try {
@@ -623,8 +671,9 @@ async function init() {
     readHash();
     computeStats();
     lede();
-    $('band').value = String(band); $('smooth').checked = smooth;
+    $('band').value = String(band); $('view').value = view; $('smooth').checked = smooth;
     $('band').onchange = (e) => { band = +e.target.value; update(); };
+    $('view').onchange = (e) => { view = e.target.value; update(); };
     $('smooth').onchange = (e) => { smooth = e.target.checked; update(); };
     $('addPlace').onclick = addPlace;
     $('anomOnly').onchange = drawAnoms;
@@ -632,7 +681,7 @@ async function init() {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && editing >= 0) closeEditor(); });
     drawTable();
     update();
-    window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); closeEditor(); update(); });
+    window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); $('view').value = view; closeEditor(); update(); });
     let raf = 0;
     window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); });
   } catch (e) {

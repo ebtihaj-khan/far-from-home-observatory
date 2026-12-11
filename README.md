@@ -9,6 +9,8 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 ## What you can do
 
 - Compare up to eight countries or districts.
+- Switch between the share of pings and the change from the usual level of each place. The usual level is the mean for the same weekday from 8 Sep to 5 Oct 2026.
+- View the combined share of trips of 10 km or more.
 - See the weekly rhythm of staying at home.
 - See where each country sits on a mobility profile.
 - See the spread between the districts of a country.
@@ -18,7 +20,7 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 
 - `scripts/update.py` gets the file list from HDX and compares it with `data/state.json`. It streams only new or changed files. It does not save the raw files. It uses only the Python standard library.
 - `data/areas/<YYYY-MM>/<ISO3>.json` holds all districts of one country for one month. An update changes only the files of the current month. This keeps the git history small.
-- `data/countries.json` holds one daily series for each country. Each value is the plain average of the districts of the country.
+- `data/countries.json` holds one daily series for each country. Each value is the plain average of a fixed set of areas. An area joins the set when it has data on at least 90% of days. The script rebuilds this file from the stored area files after each update.
 - `.github/workflows/update.yml` runs the script every day at 03:17 UTC. It checks the result, commits the data, and opens an issue if a step fails. GitHub Pages deploys each new commit.
 - `index.html` and the files in `assets/` make the dashboard. The project has no build step. The d3 library (version 7.9.0) is in the repository.
 

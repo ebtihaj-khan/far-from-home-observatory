@@ -153,44 +153,57 @@ def merge_areas(acc):
         write_json(path, {"dates": dates, "areas": out})
 
 
-def country_series(acc):
-    """Mean share per country per day, over the finest polygon level the country has."""
-    finest = {}
-    for (iso, _), (_, level, _) in acc.items():
-        finest[iso] = max(finest.get(iso, 0), level)
-    sums = {}
-    counts = {}
-    for (iso, _), (_, level, days) in acc.items():
-        if level != finest[iso]:
-            continue
-        counts[iso] = counts.get(iso, 0) + 1
-        for d, v in days.items():
-            s = sums.setdefault((iso, d), [[0, 0] for _ in range(4)])
-            for b in range(4):
-                if v[b] is not None:
-                    s[b][0] += v[b]
-                    s[b][1] += 1
+PANEL_MIN = 0.9  # an area joins the country panel when it has data on this share of the country's dates
+DAY_MIN = 0.8    # a day counts when this share of the panel has data
+
+
+def country_panel(areas):
+    """Daily country mean over a fixed panel of areas.
+    areas: {area_id: [level, {date: [4 ints]}]}. Returns ({date: [4 ints]}, panel size) or None."""
+    dates = sorted({d for _, days in areas.values() for d in days})
+    need = PANEL_MIN * len(dates)
+    eligible = [a for a in areas.values() if len(a[1]) >= need]
+    if not eligible:
+        return None
+    finest = max(a[0] for a in eligible)
+    panel = [a[1] for a in eligible if a[0] == finest]
     out = {}
-    for (iso, d), s in sums.items():
-        if all(c for _, c in s):
-            out.setdefault(iso, {})[d] = [round(t / c) for t, c in s]
-    return out, counts
+    for d in dates:
+        vs = [days[d] for days in panel if d in days]
+        if len(vs) < DAY_MIN * len(panel):
+            continue
+        out[d] = [round(sum(v[b] for v in vs) / len(vs)) for b in range(4)]
+    return out, len(panel)
 
 
-def merge_countries(series, counts):
-    path = os.path.join(DATA, "countries.json")
-    cur = read_json(path, {})
-    for iso, days in series.items():
-        c = cur.get(iso)
-        by = {}
-        if c:
-            for i, d in enumerate(c["dates"]):
-                by[d] = c["v"][i * 4:i * 4 + 4]
-        by.update(days)
-        dates = sorted(by)
-        cur[iso] = {"dates": dates, "v": [x for d in dates for x in by[d]],
-                    "n": max(counts.get(iso, 0), (c or {}).get("n", 0))}
-    write_json(path, cur)
+def rebuild_countries():
+    """Rebuild countries.json from every stored area file, one country at a time."""
+    root = os.path.join(DATA, "areas")
+    months = sorted(m for m in os.listdir(root) if m[:2] == "20")
+    isos = sorted({fn[:-5] for m in months for fn in os.listdir(os.path.join(root, m)) if fn.endswith(".json")})
+    result = {}
+    for iso in isos:
+        areas = {}
+        for m in months:
+            f = read_json(os.path.join(root, m, iso + ".json"), None)
+            if not f:
+                continue
+            for aid, _name, level, flat in f["areas"]:
+                a = areas.setdefault(aid, [level, {}])
+                for k, d in enumerate(f["dates"]):
+                    v = flat[k * 4:k * 4 + 4]
+                    if None not in v:
+                        a[1][d] = v
+        res = country_panel(areas)
+        if not res or not res[0]:
+            continue
+        series, n = res
+        dates = sorted(series)
+        result[iso] = {"dates": dates, "v": [x for d in dates for x in series[d]], "n": n}
+    if len(result) < 20:
+        raise RuntimeError(f"country rebuild produced only {len(result)} countries")
+    write_json(os.path.join(DATA, "countries.json"), result)
+    return len(result)
 
 
 def write_meta(cfg, pkg, state):
@@ -216,8 +229,6 @@ def ingest(stream, cfg, label):
     acc, n = parse(stream, cfg.get("countries"), label)
     validate(acc, n, cfg, label)
     merge_areas(acc)
-    series, counts = country_series(acc)
-    merge_countries(series, counts)
     print(f"{label}: {n} rows, {len(acc)} areas", flush=True)
 
 
@@ -225,6 +236,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--local", nargs="*", help="seed from downloaded files, oldest first")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--rebuild", action="store_true", help="rebuild countries.json from stored area files and stop")
     args = ap.parse_args()
     cfg = load_config()
     state_path = os.path.join(DATA, "state.json")
@@ -238,17 +250,21 @@ def main():
         print("warning:", e)
         remote = []
 
-    if args.local:
+    pending = {}
+    stamp = lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if args.rebuild:
+        print(f"rebuilt {rebuild_countries()} countries", flush=True)
+    elif args.local:
         for path in args.local:
             with open(path, "rb") as f:
                 ingest(f, cfg, os.path.basename(path))
             size = os.path.getsize(path)
             for r in remote:
                 if str(r["size"]) == str(size) and r["id"] not in state:
-                    state[r["id"]] = {k: r[k] for k in ("name", "size", "last_modified", "url")}
-                    state[r["id"]]["processed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    pending[r["id"]] = {k: r[k] for k in ("name", "size", "last_modified", "url")}
+                    pending[r["id"]]["processed_at"] = stamp()
                     break
-            write_json(state_path, state)
+        print(f"rebuilt {rebuild_countries()} countries", flush=True)
     else:
         todo = [r for r in remote if args.force or r["id"] not in state
                 or state[r["id"]].get("last_modified") != r["last_modified"]
@@ -257,11 +273,14 @@ def main():
         for r in todo:
             with http_open(r["url"]) as resp:
                 ingest(resp, cfg, r["name"])
-            state[r["id"]] = {k: r[k] for k in ("name", "size", "last_modified", "url")}
-            state[r["id"]]["processed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            write_json(state_path, state)
+            pending[r["id"]] = {k: r[k] for k in ("name", "size", "last_modified", "url")}
+            pending[r["id"]]["processed_at"] = stamp()
         if not todo:
             return 0
+        print(f"rebuilt {rebuild_countries()} countries", flush=True)
+    # Record the files as processed only after the country rebuild has worked.
+    state.update(pending)
+    write_json(state_path, state)
     write_meta(cfg, pkg, state)
     return 0
 
