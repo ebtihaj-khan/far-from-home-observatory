@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Movement range dashboard</title>
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
-<link rel="stylesheet" href="assets/style.css?v=5">
+<link rel="stylesheet" href="assets/style.css?v=7">
 </head>
 <body>
 <main class="wrap">
@@ -39,11 +39,32 @@
 
   <section class="kpis" id="kpis"></section>
 
+  <section class="grid2">
+    <div class="card">
+      <h2>Weekly rhythm</h2>
+      <p class="sub">Share at home by day of the week, as points above or below each place's own weekly average. Last 12 weeks.</p>
+      <div class="chart" id="rhythmChart"></div>
+      <div class="small muted" id="rhythmNote"></div>
+    </div>
+    <div class="card">
+      <h2>Mobility profile of countries</h2>
+      <p class="sub">Each dot is a country. Right means more time at home, up means more trips of 10 km or more. Click a dot to load it as the first place.</p>
+      <div class="chart" id="scatterChart"></div>
+    </div>
+  </section>
+
   <section class="card">
-    <h2>Distance mix over time</h2>
-    <p class="sub">The world average, then one chart for each place above. Each bar adds to 100%.</p>
-    <div class="legend" id="stackLegend"></div>
-    <div class="stacks" id="stackGrid"></div>
+    <h2>Spread between districts</h2>
+    <p class="sub">Share at home in each district of the countries above, latest 7 days. The shaded band is the middle half of districts, the grey line the median. Coloured dots are the districts you picked.</p>
+    <div class="chart" id="spreadChart"></div>
+  </section>
+
+  <section class="card">
+    <h2>Unusual days</h2>
+    <p class="sub">Days when a country's share at home departed most from its own usual level for that weekday, over the last 90 days. Strength says how many times its normal day-to-day variation the gap was. Public holidays and large events tend to show up here, but the data cannot say why.</p>
+    <label class="chk muted small"><input type="checkbox" id="anomOnly"> Only the countries I am comparing</label>
+    <div class="tw"><table id="anomTable"></table></div>
+    <p class="muted small" id="syncNote"></p>
   </section>
 
   <section class="grid2">
@@ -79,6 +100,6 @@
   </footer>
 </main>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=5"></script>
+<script src="assets/app.js?v=7"></script>
 </body>
 </html>

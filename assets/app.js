@@ -3,6 +3,8 @@
 const DAY = 864e5;
 const BANDS = ['0 km (at home)', '0–10 km', '10–100 km', '100+ km'];
 const SHORT = ['0 km', '0–10 km', '10–100 km', '100+ km'];
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const wdIdx = (t) => (new Date(t).getUTCDay() + 6) % 7;
 const $ = (id) => document.getElementById(id);
 const pct1 = d3.format('.1%'), pct2 = d3.format('.2%'), pp = d3.format('+.1f');
 const utc = d3.utcParse('%Y-%m-%d'), fmtD = d3.utcFormat('%d %b'), fmtDY = d3.utcFormat('%d %b %Y');
@@ -16,7 +18,7 @@ const MAX_PLACES = 4;
 const PCOL = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const ORD = ['First place', 'Second place', 'Third place', 'Fourth place'];
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
-let worldSeries = null, worldAreas = 0, ranked = [], band = 0, smooth = true, stats = [], sortKey = 'home', sortDir = -1, token = 0;
+let anoms = [], syncDays = [], worldSeries = null, worldAreas = 0, ranked = [], band = 0, smooth = true, stats = [], sortKey = 'home', sortDir = -1, token = 0;
 let pickerParts = [];
 
 function fetchJSON(path) {
@@ -79,9 +81,11 @@ function computeStats() {
     const s = countries[iso];
     const now = [0, 1, 2, 3].map((b) => meanWin(s, b, end, 7));
     const prev = meanWin(s, 0, end - 7 * DAY, 7);
-    return { iso, name: names[iso] || iso, now, chg: (now[0] - prev) * 100, n: nAreas[iso] };
+    const wk = weekly(s);
+    return { iso, name: names[iso] || iso, now, chg: (now[0] - prev) * 100, n: nAreas[iso], swing: wk ? wk.swing : NaN, peak: wk ? WD[wk.peak] : '—' };
   }).filter((r) => !isNaN(r.now[0]));
   ranked = stats.filter((r) => r.n >= MIN_AREAS);
+  computeAnomalies();
   const acc = new Map();
   ranked.forEach((r) => {
     const sr = countries[r.iso];
@@ -161,7 +165,9 @@ function axes(svg, x, y, W, H, m, fmtY) {
   svg.append('g').selectAll('text').data(y.ticks(5)).join('text')
     .attr('x', m.l - 6).attr('y', (d) => y(d) + 4).attr('text-anchor', 'end').text(fmtY);
   const ticks = x.ticks(Math.max(2, Math.floor((W - m.l - m.r) / 80)));
-  svg.append('g').selectAll('text').data(ticks).join('text')
+  const shown = []; ticks.forEach((d) => { if (!shown.length || x(d) - x(shown[shown.length - 1]) >= 62) shown.push(d); });
+  if (shown.length > 1 && x(shown[shown.length - 1]) > W - 40 && x(shown[shown.length - 1]) - x(shown[shown.length - 2]) < 62) shown.splice(shown.length - 2, 1);
+  svg.append('g').selectAll('text').data(shown).join('text')
     .attr('x', (d) => Math.min(x(d), W - 16)).attr('y', H - 8).attr('text-anchor', (d) => (x(d) > W - 30 ? 'end' : 'middle')).text(fmtD);
 }
 function tooltipFor(el) {
@@ -226,33 +232,144 @@ function drawCompare(series, labels) {
     }).on('mouseleave', () => { tip.hidden = true; });
   el.prepend(svg.node());
 }
-function drawStack(s, el, label) {
-  clear(el);
-  if (!s || !s.x.length) { el.append(txt('p', 'No data.', 'loading')); return; }
-  const W = Math.max(el.clientWidth, 280), H = 210, m = { t: 8, r: 10, b: 28, l: 44 };
-  const x0 = s.x[0] - DAY / 2, x1 = s.x[s.x.length - 1] + DAY / 2;
-  const x = d3.scaleUtc().domain([x0, x1]).range([m.l, W - m.r]);
-  const y = d3.scaleLinear().domain([0, 1]).range([H - m.b, m.t]);
-  const nDays = (x1 - x0) / DAY, bw = Math.max(1, (W - m.l - m.r) / nDays * 0.9);
-  const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Stacked bars of the share by distance band over time, ' + label);
-  axes(svg, x, y, W, H, m, d3.format('.0%'));
-  s.x.forEach((t, i) => {
-    let c = 0;
-    for (let b = 0; b < 4; b++) {
-      const v = isNaN(s.y[i][b]) ? 0 : Math.max(0, s.y[i][b]);
-      const top = Math.min(1, c + v);
-      svg.append('rect').attr('x', x(t) - bw / 2).attr('width', bw).attr('y', y(top)).attr('height', Math.max(0, y(c) - y(top))).style('fill', 'var(--c' + b + ')');
-      c = top;
-    }
+/* ---------- analyses ---------- */
+function weekly(s) {
+  const end = +utc(meta.last_date), sums = new Array(7).fill(0), cnt = new Array(7).fill(0);
+  for (let i = 0; i < s.x.length; i++) {
+    if (s.x[i] > end - 84 * DAY && s.x[i] <= end && !isNaN(s.y[i][0])) { const w = wdIdx(s.x[i]); sums[w] += s.y[i][0]; cnt[w]++; }
+  }
+  if (cnt.some((c) => c < 4)) return null;
+  const mean = sums.map((t, w) => t / cnt[w]), avg = d3.mean(mean);
+  return { dev: mean.map((m) => (m - avg) * 100), swing: (d3.max(mean) - d3.min(mean)) * 100, peak: mean.indexOf(d3.max(mean)), low: mean.indexOf(d3.min(mean)) };
+}
+function computeAnomalies() {
+  const end = +utc(meta.last_date), start = end - 90 * DAY, all = [], byDate = new Map();
+  ranked.forEach((r) => {
+    const s = countries[r.iso], idx = [];
+    for (let i = 0; i < s.x.length; i++) if (s.x[i] > start && s.x[i] <= end && !isNaN(s.y[i][0])) idx.push(i);
+    if (idx.length < 42) return;
+    const by = Array.from({ length: 7 }, () => []);
+    idx.forEach((i) => by[wdIdx(s.x[i])].push(s.y[i][0]));
+    const med = by.map((a) => (a.length ? d3.median(a) : NaN));
+    const res = idx.map((i) => s.y[i][0] - med[wdIdx(s.x[i])]);
+    const mad = Math.max(d3.median(res.map(Math.abs)), 0.0005);
+    idx.forEach((i, k) => {
+      const z = res[k] / (1.4826 * mad);
+      all.push({ iso: r.iso, name: r.name, x: s.x[i], val: s.y[i][0], usual: med[wdIdx(s.x[i])], res: res[k] * 100, z });
+      if (Math.abs(z) >= 5) byDate.set(s.x[i], (byDate.get(s.x[i]) || 0) + 1);
+    });
   });
-  const tip = tooltipFor(el), bis = d3.bisector((v) => v).center;
-  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
-    .on('mousemove', (ev) => {
-      const px = d3.pointer(ev)[0], i = bis(s.x, +x.invert(px));
-      tip.textContent = fmtDY(new Date(s.x[i])) + ' · ' + SHORT.map((n, b) => n + ' ' + fmtVal(s.y[i][b], b)).join(' · ');
-      place_tip(tip, el, px);
-    }).on('mouseleave', () => { tip.hidden = true; });
-  el.prepend(svg.node());
+  anoms = all.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 800);
+  syncDays = [...byDate.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+}
+function drawRhythm(series, labels) {
+  const el = $('rhythmChart'); clear(el);
+  const wk = series.map(weekly);
+  const all = wk.flatMap((w) => (w ? w.dev : []));
+  if (!all.length) { el.append(txt('p', 'Not enough daily data for this selection.', 'loading')); return; }
+  const W = Math.max(el.clientWidth, 280), H = 250, m = { t: 12, r: 14, b: 28, l: 44 };
+  const x = d3.scalePoint().domain(WD).range([m.l + 14, W - m.r - 14]);
+  const ext = d3.extent(all), pad = Math.max(0.3, (ext[1] - ext[0]) * 0.15);
+  const y = d3.scaleLinear().domain([Math.min(ext[0] - pad, -0.5), Math.max(ext[1] + pad, 0.5)]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Share at home by day of week, relative to each place\'s weekly average');
+  svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', (d) => y(d)).attr('y2', (d) => y(d)).style('stroke', (d) => (d === 0 ? 'var(--muted)' : 'var(--grid)'));
+  svg.append('g').selectAll('text').data(y.ticks(5)).join('text').attr('x', m.l - 6).attr('y', (d) => y(d) + 4).attr('text-anchor', 'end').text((d) => (d > 0 ? '+' : '') + d.toFixed(1));
+  svg.append('g').selectAll('text').data(WD).join('text').attr('x', (d) => x(d)).attr('y', H - 8).attr('text-anchor', 'middle').text((d) => d);
+  wk.forEach((w, i) => {
+    if (!w) return;
+    svg.append('path').attr('d', d3.line().x((_, k) => x(WD[k])).y((d) => y(d))(w.dev)).style('fill', 'none').style('stroke', PCOL[i]).style('stroke-width', 2);
+    svg.append('g').selectAll('circle').data(w.dev).join('circle').attr('cx', (_, k) => x(WD[k])).attr('cy', (d) => y(d)).attr('r', 3.5).style('fill', PCOL[i])
+      .append('title').text((d, k) => labels[i] + ', ' + WD[k] + ': ' + (d > 0 ? '+' : '') + d.toFixed(2) + ' pts');
+  });
+  el.append(svg.node());
+  const note = $('rhythmNote'); clear(note);
+  wk.forEach((w, i) => {
+    const li = document.createElement('div'); li.style.borderLeft = '4px solid ' + PCOL[i]; li.style.paddingLeft = '8px'; li.style.margin = '3px 0';
+    li.textContent = w ? labels[i] + ': swing of ' + w.swing.toFixed(1) + ' pts, most at home on ' + WD[w.peak] + ', least on ' + WD[w.low] + '.' : labels[i] + ': not enough daily data.';
+    note.append(li);
+  });
+}
+function drawScatter() {
+  const el = $('scatterChart'); clear(el);
+  const W = Math.max(el.clientWidth, 280), H = 300, m = { t: 10, r: 16, b: 40, l: 52 };
+  const pts = ranked.map((r) => ({ iso: r.iso, name: r.name, x: r.now[0], y: r.now[2] + r.now[3] })).filter((p) => !isNaN(p.x) && !isNaN(p.y));
+  const x = d3.scaleLinear().domain(d3.extent(pts, (p) => p.x)).nice().range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(pts, (p) => p.y)]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Scatter of countries by share at home and share on trips of 10 km or more');
+  svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', (d) => y(d)).attr('y2', (d) => y(d)).style('stroke', 'var(--grid)');
+  svg.append('g').selectAll('text').data(y.ticks(5)).join('text').attr('x', m.l - 6).attr('y', (d) => y(d) + 4).attr('text-anchor', 'end').text(d3.format('.0%'));
+  svg.append('g').selectAll('text').data(x.ticks(6)).join('text').attr('x', (d) => x(d)).attr('y', H - m.b + 16).attr('text-anchor', 'middle').text(d3.format('.0%'));
+  svg.append('text').attr('x', (m.l + W - m.r) / 2).attr('y', H - 4).attr('text-anchor', 'middle').text('Share of pings at home');
+  svg.append('text').attr('transform', 'rotate(-90)').attr('x', -(m.t + H - m.b) / 2).attr('y', 12).attr('text-anchor', 'middle').text('Share on trips of 10 km or more');
+  const sel = (p) => places.findIndex((q) => q.iso === p.iso);
+  svg.append('g').selectAll('circle').data(pts.filter((p) => sel(p) < 0)).join('circle')
+    .attr('cx', (p) => x(p.x)).attr('cy', (p) => y(p.y)).attr('r', 3.5).style('fill', 'var(--muted)').style('opacity', 0.5).style('cursor', 'pointer')
+    .on('click', (_, p) => setPlace(p.iso)).append('title').text((p) => p.name + ': ' + pct1(p.x) + ' at home, ' + pct1(p.y) + ' on trips of 10 km or more');
+  const g = svg.append('g');
+  pts.filter((p) => sel(p) >= 0).forEach((p) => {
+    const k = sel(p);
+    g.append('circle').attr('cx', x(p.x)).attr('cy', y(p.y)).attr('r', 6).style('fill', PCOL[k]).style('stroke', 'var(--panel)').style('stroke-width', 1.5).style('cursor', 'pointer')
+      .on('click', () => setPlace(p.iso)).append('title').text(p.name);
+    g.append('text').attr('x', x(p.x) + 9).attr('y', y(p.y) + 4).style('fill', 'var(--fg)').style('font-weight', 600).text(p.name);
+  });
+  el.append(svg.node());
+}
+function drawSpread(maps) {
+  const el = $('spreadChart'); clear(el);
+  const end = +utc(meta.last_date), seen = new Set(), rows = [];
+  places.forEach((p, i) => {
+    if (seen.has(p.iso)) return; seen.add(p.iso);
+    const all = [...maps[i].values()], fin = d3.max(all, (a) => a.level);
+    const list = all.filter((a) => a.level === fin).map((a) => ({ id: a.id, name: a.name, v: meanWin(a.series, 0, end, 7) })).filter((a) => !isNaN(a.v));
+    if (list.length > 1) rows.push({ iso: p.iso, list, picks: places.map((q, k) => (q.iso === p.iso && q.area ? [q.area, k] : null)).filter(Boolean) });
+  });
+  if (!rows.length) { el.append(txt('p', 'These places have too few districts for a spread.', 'loading')); return; }
+  const W = Math.max(el.clientWidth, 300), rh = 74, H = rows.length * rh + 34, ml = 140, mr = 18;
+  const ext = d3.extent(rows.flatMap((r) => r.list.map((a) => a.v)));
+  const x = d3.scaleLinear().domain(ext).nice().range([ml, W - mr]);
+  const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Share at home across districts, one row per country');
+  svg.append('g').selectAll('line').data(x.ticks(6)).join('line').attr('x1', (d) => x(d)).attr('x2', (d) => x(d)).attr('y1', 4).attr('y2', H - 24).style('stroke', 'var(--grid)');
+  svg.append('g').selectAll('text').data(x.ticks(6)).join('text').attr('x', (d) => x(d)).attr('y', H - 8).attr('text-anchor', 'middle').text(d3.format('.0%'));
+  rows.forEach((r, ri) => {
+    const cy = ri * rh + rh / 2 + 4, vs = r.list.map((a) => a.v), med = d3.median(vs), q1 = d3.quantile(vs, 0.25), q3 = d3.quantile(vs, 0.75);
+    svg.append('text').attr('x', ml - 10).attr('y', cy - 8).attr('text-anchor', 'end').style('fill', 'var(--fg)').style('font-weight', 600).text(names[r.iso] || r.iso);
+    svg.append('text').attr('x', ml - 10).attr('y', cy + 8).attr('text-anchor', 'end').text(r.list.length.toLocaleString('en-US') + ' districts');
+    svg.append('text').attr('x', ml - 10).attr('y', cy + 22).attr('text-anchor', 'end').text('range ' + ((d3.max(vs) - d3.min(vs)) * 100).toFixed(1) + ' pts');
+    svg.append('rect').attr('x', x(q1)).attr('width', Math.max(1, x(q3) - x(q1))).attr('y', cy - 26).attr('height', 52).style('fill', 'var(--grid)').style('opacity', 0.9);
+    svg.append('line').attr('x1', x(med)).attr('x2', x(med)).attr('y1', cy - 28).attr('y2', cy + 28).style('stroke', 'var(--muted)').style('stroke-width', 2);
+    const picked = new Map(r.picks);
+    svg.append('g').selectAll('circle').data(r.list.filter((a) => !picked.has(a.id))).join('circle')
+      .attr('cx', (a) => x(a.v)).attr('cy', (a, k) => cy + (((k * 47) % 100) / 100 - 0.5) * 40).attr('r', r.list.length > 500 ? 1.7 : 2.6).style('fill', 'var(--muted)').style('opacity', r.list.length > 500 ? 0.4 : 0.65)
+      .append('title').text((a) => a.name + ': ' + pct1(a.v));
+    r.list.filter((a) => picked.has(a.id)).forEach((a) => {
+      svg.append('circle').attr('cx', x(a.v)).attr('cy', cy).attr('r', 6.5).style('fill', PCOL[picked.get(a.id)]).style('stroke', 'var(--panel)').style('stroke-width', 1.5).append('title').text(a.name + ': ' + pct1(a.v));
+    });
+  });
+  el.append(svg.node());
+}
+function drawAnoms() {
+  const t = $('anomTable'); clear(t);
+  const only = $('anomOnly').checked, isos = new Set(places.map((p) => p.iso));
+  const rows = anoms.filter((a) => !only || isos.has(a.iso)).slice(0, 12);
+  const th = document.createElement('thead'), tr = document.createElement('tr');
+  ['Date', 'Country', 'At home', 'Usual for that weekday', 'Difference (pts)', 'Strength'].forEach((h) => tr.append(txt('th', h)));
+  th.append(tr); t.append(th);
+  const tb = document.createElement('tbody');
+  rows.forEach((a) => {
+    const row = document.createElement('tr');
+    [fmtDY(new Date(a.x)), a.name, pct1(a.val), pct1(a.usual), pp(a.res), Math.abs(a.z).toFixed(0) + '×'].forEach((v) => row.append(txt('td', v)));
+    row.onclick = () => setPlace(a.iso);
+    tb.append(row);
+  });
+  if (!rows.length) { const row = document.createElement('tr'); row.append(txt('td', 'No unusual days for the places you are comparing.')); tb.append(row); }
+  t.append(tb);
+  $('syncNote').textContent = syncDays.length ? 'Days when the most countries moved together (5× or more): ' + syncDays.map(([x, n]) => fmtDY(new Date(x)) + ' (' + n + ')').join(', ') + '.' : '';
+}
+function drawPatterns(series, labels, maps) {
+  drawRhythm(series, labels);
+  drawScatter();
+  drawSpread(maps);
+  drawAnoms();
 }
 function hbar(el, rows, fmt, colorFn, diverge) {
   clear(el);
@@ -321,22 +438,10 @@ function drawKpis() {
     txt('div', 'countries, ' + worldAreas.toLocaleString('en-US') + ' areas. The world average uses the ' + ranked.length + ' with ' + MIN_AREAS + '+ areas.', 'chg flat'));
   el.append(d);
 }
-function drawStacks(series, labels) {
-  const grid = $('stackGrid'); clear(grid);
-  const items = [{ s: worldSeries, l: 'World average', c: 'var(--muted)' }].concat(series.map((s, i) => ({ s, l: labels[i], c: PCOL[i] })));
-  const charts = items.map((it) => {
-    const card = document.createElement('div'); card.className = 'mini';
-    const h = txt('h3', it.l); h.style.borderLeft = '4px solid ' + it.c; h.style.paddingLeft = '8px';
-    const ch = document.createElement('div'); ch.className = 'chart';
-    card.append(h, ch); grid.append(card);
-    return ch;
-  });
-  items.forEach((it, i) => drawStack(it.s, charts[i], it.l));
-}
 function drawTable() {
   const t = $('allTable'); clear(t);
-  const cols = [['name', 'Country'], ['n', 'Areas'], ['home', '0 km'], ['short', '0–10 km'], ['mid', '10–100 km'], ['far', '100+ km'], ['chg', 'Home, change (pts)']];
-  const val = (r, k) => ({ name: r.name, n: r.n, home: r.now[0], short: r.now[1], mid: r.now[2], far: r.now[3], chg: r.chg })[k];
+  const cols = [['name', 'Country'], ['n', 'Areas'], ['home', '0 km'], ['short', '0–10 km'], ['mid', '10–100 km'], ['far', '100+ km'], ['chg', 'Home, change (pts)'], ['swing', 'Weekly swing (pts)'], ['peak', 'Peak day']];
+  const val = (r, k) => ({ name: r.name, n: r.n, home: r.now[0], short: r.now[1], mid: r.now[2], far: r.now[3], chg: r.chg, swing: r.swing, peak: r.peak })[k];
   const th = document.createElement('thead'), tr = document.createElement('tr');
   cols.forEach(([k, h]) => { const c = txt('th', h + (sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '')); c.onclick = () => { if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === 'name' ? 1 : -1; } drawTable(); }; tr.append(c); });
   th.append(tr); t.append(th);
@@ -347,7 +452,7 @@ function drawTable() {
   const tb = document.createElement('tbody');
   rows.forEach((r) => {
     const row = document.createElement('tr');
-    [r.name, String(r.n), pct1(r.now[0]), pct1(r.now[1]), pct2(r.now[2]), pct2(r.now[3]), isNaN(r.chg) ? '—' : pp(r.chg)].forEach((v) => row.append(txt('td', v)));
+    [r.name, String(r.n), pct1(r.now[0]), pct1(r.now[1]), pct2(r.now[2]), pct2(r.now[3]), isNaN(r.chg) ? '—' : pp(r.chg), isNaN(r.swing) ? '—' : r.swing.toFixed(1), r.peak].forEach((v) => row.append(txt('td', v)));
     row.onclick = () => setPlace(r.iso);
     tb.append(row);
   });
@@ -356,8 +461,6 @@ function drawTable() {
 function legends(labels) {
   const c = $('cmpLegend'); clear(c);
   labels.map((n, i) => [PCOL[i], n]).forEach(([col, n]) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = col; s.append(i, n); c.append(s); });
-  const l = $('stackLegend'); clear(l);
-  BANDS.forEach((n, b) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = 'var(--c' + b + ')'; s.append(i, n); l.append(s); });
 }
 
 /* ---------- orchestration ---------- */
@@ -382,7 +485,7 @@ async function update() {
   drawCompare(series, labels);
   drawCompareTable(series, labels);
   drawKpis();
-  drawStacks(series, labels);
+  drawPatterns(series, labels, maps);
   drawRankShift();
   const end = +utc(meta.last_date), base = meanWin(series[0], band, end, 7), sentences = [];
   for (let i = 1; i < places.length; i++) {
@@ -439,7 +542,7 @@ async function init() {
     $('band').value = String(band); $('smooth').checked = smooth;
     $('band').onchange = (e) => { band = +e.target.value; update(); };
     $('smooth').onchange = (e) => { smooth = e.target.checked; update(); };
-    $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
+    $('anomOnly').onchange = drawAnoms; $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
     drawTable();
     places.forEach((_, k) => fillAreas(k));
     update();
