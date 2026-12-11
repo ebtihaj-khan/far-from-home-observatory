@@ -8,7 +8,7 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 
 ## What you can do
 
-- Compare up to four countries or districts.
+- Compare up to eight countries or districts.
 - See the weekly rhythm of staying at home.
 - See where each country sits on a mobility profile.
 - See the spread between the districts of a country.

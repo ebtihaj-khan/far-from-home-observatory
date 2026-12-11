@@ -9,11 +9,11 @@ const pct1 = d3.format('.1%'), pct2 = d3.format('.2%'), pp = d3.format('+.1f');
 const utc = d3.utcParse('%Y-%m-%d'), fmtD = d3.utcFormat('%d %b'), fmtDY = d3.utcFormat('%d %b %Y');
 const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const MAX_PLACES = 4, MIN_AREAS = 20;
-const PCOL = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
-const SYM = [d3.symbolCircle, d3.symbolSquare, d3.symbolDiamond, d3.symbolTriangle];
-const symPath = (i, size) => d3.symbol().type(SYM[i % 4]).size(size)();
-const SUGGEST = ['DEU', 'FRA', 'JPN', 'BRA', 'IND', 'NGA'];
+const MAX_PLACES = 8, MIN_AREAS = 20;
+const PCOL = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => 'var(--p' + i + ')');
+const SYM = [d3.symbolCircle, d3.symbolSquare, d3.symbolDiamond, d3.symbolTriangle, d3.symbolCross, d3.symbolStar, d3.symbolWye, d3.symbolSquare2 || d3.symbolDiamond2];
+const symPath = (i, size) => d3.symbol().type(SYM[i % SYM.length]).size(size)();
+const SUGGEST = ['DEU', 'FRA', 'JPN', 'BRA', 'IND', 'NGA', 'AUS', 'MEX'];
 
 let meta, names, scale = 10000, ver = '';
 const countries = {}, nAreas = {}, areaCache = {};
@@ -325,6 +325,7 @@ function drawCompare(series, labels) {
 }
 function drawCompareTable(series, labels) {
   const end = +utc(meta.last_date), t = $('cmpTable'); clear(t);
+  t.classList.toggle('dense', labels.length > 4);
   const th = document.createElement('thead'), tr = document.createElement('tr');
   tr.append(txt('th', 'Latest 7 days'));
   labels.forEach((l, i) => { const h = document.createElement('th'), d = txt('span', '', 'dot'); d.style.background = PCOL[i]; h.append(d, l); tr.append(h); });
