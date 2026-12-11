@@ -844,6 +844,129 @@ async function drawHeatmap() {
   renderHeat(box, M, sel.value);
 }
 
+/* ---------- similar places ---------- */
+const SIM_DAYS = 91, SIM_MIN_COMMON = 56;
+let simCache = null, simTypical = null, simIso = null, simMethod = 'routine';
+/* Features of each ranked country over the last SIM_DAYS days.
+   prof: weekday profile of the home share and of trips of 10 km or more, in points around the weekly mean.
+   mv: daily home share minus the usual for the weekday, minus the slow trend (rolling median of 21 days). */
+function simFeatures() {
+  if (simCache) return simCache;
+  const end = +utc(meta.last_date), start = end - (SIM_DAYS - 1) * DAY, out = {};
+  ranked.forEach((r) => {
+    const s = countries[r.iso], idx = [];
+    for (let i = 0; i < s.x.length; i++) if (s.x[i] >= start && s.x[i] <= end) idx.push(i);
+    let prof = [];
+    for (const b of [0, 4]) {
+      const by = Array.from({ length: 7 }, () => []);
+      idx.forEach((i) => { if (!isNaN(s.y[i][b])) by[wdIdx(s.x[i])].push(s.y[i][b]); });
+      if (by.some((a) => a.length < 8)) { prof = null; break; }
+      const m = by.map((a) => d3.mean(a)), avg = d3.mean(m);
+      m.forEach((v) => prof.push((v - avg) * 100));
+    }
+    const by = Array.from({ length: 7 }, () => []);
+    idx.forEach((i) => { if (!isNaN(s.y[i][0])) by[wdIdx(s.x[i])].push(s.y[i][0]); });
+    let mv = null;
+    if (by.every((a) => a.length >= 8)) {
+      const med = by.map((a) => d3.median(a)), arr = new Array(SIM_DAYS).fill(NaN);
+      idx.forEach((i) => { if (!isNaN(s.y[i][0])) arr[Math.round((s.x[i] - start) / DAY)] = s.y[i][0] - med[wdIdx(s.x[i])]; });
+      mv = arr.map((v, k) => {
+        if (isNaN(v)) return NaN;
+        const w = [];
+        for (let j = Math.max(0, k - 10); j <= Math.min(SIM_DAYS - 1, k + 10); j++) if (!isNaN(arr[j])) w.push(arr[j]);
+        return w.length >= 8 ? (v - d3.median(w)) * 100 : NaN;
+      });
+    }
+    out[r.iso] = { prof, mv };
+  });
+  simCache = out;
+  return out;
+}
+const simGap = (a, b) => Math.sqrt(d3.mean(a.map((v, i) => (v - b[i]) ** 2)));
+function simCorr(a, b) {
+  let n = 0, sa = 0, sb = 0;
+  for (let k = 0; k < a.length; k++) if (!isNaN(a[k]) && !isNaN(b[k])) { n++; sa += a[k]; sb += b[k]; }
+  if (n < SIM_MIN_COMMON) return NaN;
+  const ma = sa / n, mb = sb / n;
+  let saa = 0, sbb = 0, sab = 0;
+  for (let k = 0; k < a.length; k++) if (!isNaN(a[k]) && !isNaN(b[k])) { saa += (a[k] - ma) ** 2; sbb += (b[k] - mb) ** 2; sab += (a[k] - ma) * (b[k] - mb); }
+  return sab / Math.sqrt(saa * sbb);
+}
+function simMatches(iso, method) {
+  const F = simFeatures(), base = F[iso];
+  if (!base || !(method === 'routine' ? base.prof : base.mv)) return null;
+  const list = [];
+  for (const [k, f] of Object.entries(F)) {
+    if (k === iso) continue;
+    if (method === 'routine') { if (f.prof) list.push({ iso: k, score: simGap(base.prof, f.prof) }); }
+    else if (f.mv) { const r = simCorr(base.mv, f.mv); if (!isNaN(r)) list.push({ iso: k, score: r }); }
+  }
+  list.sort((a, b) => (method === 'routine' ? a.score - b.score : b.score - a.score));
+  return list.slice(0, 8);
+}
+function simTypicalGap() {
+  if (simTypical !== null) return simTypical;
+  const ps = Object.values(simFeatures()).map((f) => f.prof).filter(Boolean), g = [];
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) g.push(simGap(ps[i], ps[j]));
+  simTypical = d3.median(g);
+  return simTypical;
+}
+function spark(a, b) {
+  const W = 132, H = 34, vals = a.concat(b).filter((v) => !isNaN(v)), y = d3.scaleLinear().domain(d3.extent(vals)).range([H - 3, 3]);
+  const x = d3.scaleLinear().domain([0, a.length - 1]).range([2, W - 2]);
+  const svg = d3.create('svg').attr('width', W).attr('height', H).attr('viewBox', '0 0 ' + W + ' ' + H).attr('aria-hidden', 'true').style('display', 'block');
+  const ln = d3.line().defined((v) => !isNaN(v)).x((_, i) => x(i)).y((v) => y(v));
+  svg.append('path').attr('d', ln(a)).style('fill', 'none').style('stroke', 'var(--ink2)').style('stroke-width', 1.4).style('opacity', 0.8);
+  svg.append('path').attr('d', ln(b)).style('fill', 'none').style('stroke', 'var(--ink)').style('stroke-width', 1.6);
+  return svg.node();
+}
+function addCountry(iso) {
+  if (!places.some((p) => p.iso === iso && !p.area)) {
+    if (places.length >= MAX_PLACES) places[places.length - 1] = { iso, area: '' }; else places.push({ iso, area: '' });
+  }
+  closeEditor();
+  update();
+  $('compare').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+}
+function buildSimSelect() {
+  const sel = $('simCountry'); clear(sel);
+  sel.append(new Option('Choose a country', ''));
+  ranked.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((r) => sel.append(new Option(r.name, r.iso)));
+  sel.onchange = () => { simIso = sel.value || null; drawSimilar(); };
+  $('simMethod').onchange = (e) => { simMethod = e.target.value; drawSimilar(); };
+}
+function drawSimilar() {
+  const sel = $('simCountry'), iso = simIso || places[0].iso, t = $('simTable'), note = $('simNote');
+  sel.value = [...sel.options].some((o) => o.value === iso) ? iso : '';
+  $('simMethod').value = simMethod;
+  clear(t); clear(note);
+  const routine = simMethod === 'routine', tb = document.createElement('tbody');
+  const msg = (text) => { const r = document.createElement('tr'), td = txt('td', text); td.colSpan = 3; r.append(td); tb.append(r); t.append(tb); };
+  if (!sel.value) return msg('Choose a country with at least ' + MIN_AREAS + ' areas.');
+  const list = simMatches(sel.value, simMethod), F = simFeatures(), base = F[sel.value];
+  if (!list) return msg('There is not enough daily data for this country to find matches.');
+  const th = document.createElement('thead'), tr = document.createElement('tr');
+  ['Country', routine ? 'Gap in the weekly shape' : 'Match (correlation)', routine ? 'Mon to Sun' : 'Last 91 days'].forEach((h) => tr.append(txt('th', h)));
+  th.append(tr); t.append(th);
+  list.forEach((m) => {
+    const row = document.createElement('tr'); row.className = 'click'; row.tabIndex = 0;
+    const word = routine ? '' : (m.score >= 0.6 ? 'Strong' : m.score >= 0.4 ? 'Moderate' : 'Weak');
+    const sc = document.createElement('td'); sc.append(txt('span', routine ? m.score.toFixed(2) + ' pts' : m.score.toFixed(2)));
+    if (word) sc.append(txt('span', word, 'cellsub'));
+    const sp = document.createElement('td'); sp.append(spark(routine ? base.prof.slice(0, 7) : base.mv, routine ? F[m.iso].prof.slice(0, 7) : F[m.iso].mv));
+    row.append(txt('td', names[m.iso] || m.iso), sc, sp);
+    row.title = 'Add ' + (names[m.iso] || m.iso) + ' to the comparison';
+    const go = () => addCountry(m.iso);
+    row.onclick = go; row.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    tb.append(row);
+  });
+  t.append(tb);
+  note.append(txt('div', 'In the small charts, ' + (names[sel.value] || sel.value) + ' is grey and the match is black.'));
+  if (routine) note.append(txt('div', 'For scale, the median gap between any two countries is ' + simTypicalGap().toFixed(2) + ' points.'));
+  else if (list.length && list[0].score < 0.4) note.append(txt('div', 'No country moves closely with ' + (names[sel.value] || sel.value) + '. The best match is weak.'));
+  else note.append(txt('div', 'Shared weather, seasons and public holidays can all cause a match.'));
+}
+
 function hbar(el, rows, fmt, fillFn, strokeFn, diverge) {
   clear(el);
   if (!rows.length) return;
@@ -931,6 +1054,7 @@ async function update() {
   drawKpis();
   drawRhythm(series, labels);
   drawScatter();
+  drawSimilar();
   drawSpread(maps);
   drawAnoms();
   drawHotspots();
@@ -989,6 +1113,7 @@ async function init() {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && editing >= 0) closeEditor(); });
     buildHotSelect();
     buildHeatSelect();
+    buildSimSelect();
     drawTable();
     update();
     window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); $('view').value = view; closeEditor(); update(); });

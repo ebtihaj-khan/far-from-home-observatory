@@ -17,6 +17,7 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 - See the spread between the districts of a country.
 - Find unusual days.
 - Find local hotspots, which are regions where the share at home or the share of trips of 10 km or more left the usual level of each area.
+- Find similar places. The panel lists the countries with the same weekly routine, or the countries that move together with a country that you choose. A click adds a match to your comparison.
 - See every area of one country by date on a heatmap. The colour shows the change from the usual level of the area. A block of colour shows a regional event.
 - See a data quality badge for each place and each country. The badge rates how noisy the daily values are.
 
