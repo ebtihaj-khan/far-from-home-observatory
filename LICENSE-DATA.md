@@ -1,15 +1,25 @@
 # Data licence and attribution
 
-The files under `data/` are derived from **Movement Distribution** maps published by
-**Meta Data for Good** on the **Humanitarian Data Exchange (HDX)**:
+Meta Data for Good publishes the Movement Distribution maps on the Humanitarian Data Exchange (HDX). The files in `data/` come from these maps.
 
-https://data.humdata.org/dataset/movement-distribution
+The source is at https://data.humdata.org/dataset/movement-distribution
 
-The source data is licensed under **Creative Commons Attribution 4.0 International (CC BY 4.0)**:
-https://creativecommons.org/licenses/by/4.0/
+The source data has the licence Creative Commons Attribution 4.0 International (CC BY 4.0). The licence text is at https://creativecommons.org/licenses/by/4.0/
 
-Changes made here: rows were reformatted into per-country JSON files, shares were rounded to four
-decimal places, and country series were computed as the simple average of each country's
-smallest administrative areas. Nothing else was altered. Meta and HDX do not endorse this project.
+## Changes made
 
-The code in this repository is released under the MIT licence (see `LICENSE`).
+This project made these changes to the data.
+
+- It changed the rows into one JSON file for each country and month.
+- It rounded the shares to four decimal places.
+- It calculated each country series as the simple average of the smallest administrative areas of the country.
+
+This project made no other change.
+
+## Endorsement
+
+Meta and HDX do not endorse this project.
+
+## Code
+
+The code in this repository has the MIT licence. Read the file `LICENSE`.

@@ -1,52 +1,62 @@
 # Far from home observatory
 
-A static dashboard for Meta's **Movement Distribution** data on HDX. It shows what share of phone pings
-come from devices at home, within 10 km, 10–100 km and 100+ km of home, for 218 countries and about
-39,000 districts. You can compare up to four countries or districts side by side, and the page adds a weekly rhythm chart, a mobility profile of countries, the spread between districts and a detector for unusual days.
+This dashboard shows how far people travel from home. It uses the Movement Distribution data from Meta Data for Good, published on the Humanitarian Data Exchange (HDX).
 
-Live page: enable GitHub Pages (Settings, Pages, deploy from branch `main`, folder `/ (root)`).
+Each day, the data gives the share of phone pings at four distances from the home of the device. The distances are 0 km, 0–10 km, 10–100 km, and 100+ km. The dashboard covers 218 countries and about 39,000 districts.
+
+The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
+
+## What you can do
+
+- Compare up to four countries or districts.
+- See the weekly rhythm of staying at home.
+- See where each country sits on a mobility profile.
+- See the spread between the districts of a country.
+- Find unusual days.
 
 ## How it works
 
-- `scripts/update.py` asks HDX for the dataset's file list, compares it with `data/state.json`, and
-  streams only new or changed files. Raw files are never stored. It uses the Python standard library only.
-- `data/areas/<YYYY-MM>/<ISO3>.json` holds every district for one country and month. Only the current
-  month's files change in an update, so git history stays small.
-- `data/countries.json` holds one daily series per country, the plain average of its districts.
-- `.github/workflows/update.yml` runs the script every day at 03:17 UTC, validates the result, commits
-  the data and opens an issue if anything fails. Pages redeploys on the push.
-- `index.html` and `assets/` are the dashboard. There is no build step. d3 v7.9.0 is vendored.
+- `scripts/update.py` gets the file list from HDX and compares it with `data/state.json`. It streams only new or changed files. It does not save the raw files. It uses only the Python standard library.
+- `data/areas/<YYYY-MM>/<ISO3>.json` holds all districts of one country for one month. An update changes only the files of the current month. This keeps the git history small.
+- `data/countries.json` holds one daily series for each country. Each value is the plain average of the districts of the country.
+- `.github/workflows/update.yml` runs the script every day at 03:17 UTC. It checks the result, commits the data, and opens an issue if a step fails. GitHub Pages deploys each new commit.
+- `index.html` and the files in `assets/` make the dashboard. The project has no build step. The d3 library (version 7.9.0) is in the repository.
 
-## Run it yourself
+## Run the project on your computer
 
 ```
-python scripts/update.py            # check HDX, process anything new
-python scripts/update.py --force    # reprocess everything HDX lists
-python scripts/update.py --local a.csv b.csv   # seed from files you already downloaded, oldest first
+python scripts/update.py            # check HDX and process new files
+python scripts/update.py --force    # process all files that HDX lists again
+python scripts/update.py --local a.csv b.csv   # seed from downloaded files, oldest first
 python -m http.server               # then open http://localhost:8000
 ```
 
-`config.json` sets the dataset id, an optional list of country codes to keep (empty means all) and the
-minimum number of areas a file must contain.
+`config.json` has three settings.
 
-## Checks before data is committed
+- `dataset_id` is the HDX dataset.
+- `countries` is a list of country codes to keep. An empty list keeps all countries.
+- `min_areas` is the smallest number of areas that a file must have.
 
-The script stops and commits nothing if a file has a different header, an unknown distance band, no rows,
-fewer than `min_areas` areas, or distance shares that do not add up to about 1.
+## Data checks
 
-## Things to know
+The script stops and commits nothing when a file has one of these faults.
 
-- Browsers cache scripts for 10 minutes on Pages. When you change `assets/app.js` or `assets/style.css`, bump the `?v=` number on their links in `index.html`.
+- The header is different.
+- A distance band is unknown.
+- The file has no rows.
+- The file has fewer areas than `min_areas`.
+- The distance shares do not add up to about 1.
 
-- HDX no longer lists the two August 2026 files. Their data was seeded from earlier downloads and stays in
-  the repo, so a `--force` run cannot rebuild August.
-- Shares are not population weighted and the data has no counts of people.
-- Rankings leave out countries with fewer than 20 areas because their values are mostly noise.
-- GitHub pauses scheduled workflows after 60 days without a commit. The workflow adds an empty commit
-  every 45 days when there is no new data.
+## Notes
+
+- Browsers keep scripts in the cache for 10 minutes. After you change `assets/app.js` or `assets/style.css`, increase the `?v=` number on their links in `index.html`.
+- HDX no longer lists the two August 2026 files. The repository keeps their data from earlier downloads. A `--force` run cannot rebuild August.
+- The dashboard does not weight shares by population. The data has no counts of people.
+- Rankings exclude countries with fewer than 20 areas. The values of these countries are mostly noise.
+- GitHub stops scheduled workflows after 60 days without a commit. The workflow adds an empty commit after 45 days without new data.
 
 ## Licence
 
-Fonts: Barlow and Barlow Condensed, SIL Open Font License 1.1, served from `assets/fonts/`.
-
-Code: MIT. Data: CC BY 4.0, from Meta Data for Good via HDX. See `LICENSE-DATA.md`.
+- Code: MIT.
+- Data: CC BY 4.0. The source is Meta Data for Good, through HDX. Read `LICENSE-DATA.md`.
+- Fonts: Barlow and Barlow Condensed, SIL Open Font License 1.1. The files are in `assets/fonts/`.
