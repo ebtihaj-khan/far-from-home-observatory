@@ -2,7 +2,7 @@
 
 A static dashboard for Meta's **Movement Distribution** data on HDX. It shows what share of phone pings
 come from devices at home, within 10 km, 10–100 km and 100+ km of home, for 218 countries and about
-39,000 districts. You can compare any two countries or districts side by side.
+39,000 districts. You can compare up to four countries or districts side by side.
 
 Live page: enable GitHub Pages (Settings, Pages, deploy from branch `main`, folder `/ (root)`).
 

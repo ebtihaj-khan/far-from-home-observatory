@@ -12,9 +12,12 @@ const countries = {};            // iso -> series
 const nAreas = {};               // iso -> number of areas
 const MIN_AREAS = 20;            // fewer areas than this is too noisy to rank
 const areaCache = {};            // iso -> Promise<Map id -> {id,name,level,series}>
-const place = { A: { iso: 'PAK', area: '' }, B: { iso: 'IND', area: '' } };
+const MAX_PLACES = 4;
+const PCOL = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
+const ORD = ['First place', 'Second place', 'Third place', 'Fourth place'];
+const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let ranked = [], band = 0, smooth = true, stats = [], sortKey = 'home', sortDir = -1, token = 0;
-const pickerParts = {};
+let pickerParts = [];
 
 function fetchJSON(path) {
   return fetch(path + '?v=' + encodeURIComponent(ver)).then((r) => {
@@ -82,31 +85,45 @@ function computeStats() {
 }
 
 /* ---------- pickers ---------- */
-function buildPicker(key, cls) {
-  const root = $(key === 'A' ? 'pickA' : 'pickB');
-  root.className = 'picker ' + cls;
+function buildPickers() {
+  const root = $('pickers');
   clear(root);
-  root.append(txt('div', key === 'A' ? 'First place' : 'Second place', 'tag'));
-  const cs = document.createElement('select'); cs.className = 'sel'; cs.setAttribute('aria-label', 'Country, ' + key);
-  Object.keys(names).filter((i) => countries[i]).sort((a, b) => names[a].localeCompare(names[b]))
-    .forEach((i) => cs.append(new Option(names[i], i)));
-  const q = document.createElement('input'); q.type = 'search'; q.className = 'sel'; q.placeholder = 'Search districts'; q.setAttribute('aria-label', 'Search districts, ' + key);
-  const as = document.createElement('select'); as.className = 'sel'; as.setAttribute('aria-label', 'District, ' + key);
-  root.append(cs, q, as);
-  pickerParts[key] = { cs, q, as };
-  cs.onchange = () => { place[key] = { iso: cs.value, area: '' }; q.value = ''; fillAreas(key); update(); };
-  q.oninput = () => fillAreas(key);
-  as.onchange = () => { place[key].area = as.value; update(); };
+  pickerParts = [];
+  places.forEach((pl, key) => {
+    const box = document.createElement('div');
+    box.className = 'picker';
+    box.style.borderColor = PCOL[key];
+    const head = document.createElement('div'); head.className = 'phead';
+    head.append(txt('span', ORD[key], 'tag'));
+    if (places.length > 2) {
+      const rm = txt('button', 'Remove', 'btn small'); rm.type = 'button';
+      rm.setAttribute('aria-label', 'Remove ' + ORD[key].toLowerCase());
+      rm.onclick = () => { places.splice(key, 1); buildPickers(); places.forEach((_, k) => fillAreas(k)); update(); };
+      head.append(rm);
+    }
+    const cs = document.createElement('select'); cs.className = 'sel'; cs.setAttribute('aria-label', 'Country, ' + ORD[key].toLowerCase());
+    Object.keys(names).filter((i) => countries[i]).sort((a, b) => names[a].localeCompare(names[b]))
+      .forEach((i) => cs.append(new Option(names[i], i)));
+    const q = document.createElement('input'); q.type = 'search'; q.className = 'sel'; q.placeholder = 'Search districts'; q.setAttribute('aria-label', 'Search districts, ' + ORD[key].toLowerCase());
+    const as = document.createElement('select'); as.className = 'sel'; as.setAttribute('aria-label', 'District, ' + ORD[key].toLowerCase());
+    box.append(head, cs, q, as);
+    root.append(box);
+    pickerParts[key] = { cs, q, as };
+    cs.onchange = () => { places[key] = { iso: cs.value, area: '' }; q.value = ''; fillAreas(key); update(); };
+    q.oninput = () => fillAreas(key);
+    as.onchange = () => { places[key].area = as.value; update(); };
+  });
+  $('addPlace').hidden = places.length >= MAX_PLACES;
 }
 function fillAreas(key) {
   const { cs, q, as } = pickerParts[key];
-  const p = place[key];
+  const p = places[key];
   cs.value = p.iso;
   clear(as);
   as.append(new Option('Whole country (average of districts)', ''));
   as.disabled = true;
   loadAreas(p.iso).then((m) => {
-    if (place[key].iso !== p.iso) return;
+    if (!places[key] || places[key] !== p) return;
     const list = [...m.values()];
     const cnt = {}; list.forEach((a) => { cnt[a.name] = (cnt[a.name] || 0) + 1; });
     const hasL2 = list.some((a) => a.level === 2);
@@ -158,9 +175,9 @@ function smoothPoints(s, b) {
   }
   return pts;
 }
-function drawCompare(sa, sb, la, lb) {
+function drawCompare(series, labels) {
   const el = $('cmpChart'); clear(el);
-  const lines = [{ pts: smoothPoints(sa, band), col: 'var(--a)', name: la }, { pts: smoothPoints(sb, band), col: 'var(--b)', name: lb }];
+  const lines = series.map((s, i) => ({ pts: smoothPoints(s, band), col: PCOL[i], name: labels[i] }));
   const all = lines.flatMap((l) => l.pts);
   if (!all.length) { el.append(txt('p', 'No data for this selection.', 'loading')); return; }
   const W = Math.max(el.clientWidth, 280), H = 300, m = { t: 10, r: 12, b: 28, l: 52 };
@@ -170,7 +187,7 @@ function drawCompare(sa, sb, la, lb) {
   const y = d3.scaleLinear().domain([ys[0] - pad, ys[1] + pad]).nice().range([H - m.b, m.t]);
   const fy = ys[1] < 0.05 ? pct2 : pct1;
   const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img')
-    .attr('aria-label', 'Line chart of ' + SHORT[band] + ' share over time for ' + la + ' and ' + lb);
+    .attr('aria-label', 'Line chart of ' + SHORT[band] + ' share over time for ' + labels.join(', '));
   axes(svg, x, y, W, H, m, fy);
   for (const l of lines) {
     let run = [], prev = null;
@@ -241,7 +258,7 @@ function hbar(el, rows, fmt, colorFn, diverge) {
     g.append('rect').attr('x', Math.min(x0, x1)).attr('y', 2).attr('width', Math.max(1, Math.abs(x1 - x0))).attr('height', rh - 6).attr('rx', 2).style('fill', colorFn(r));
     g.append('text').attr('x', r.v >= 0 ? x1 + 4 : x0 + 4).attr('y', 12).attr('text-anchor', r.v >= 0 ? 'start' : 'start').text(fmt(r.v));
     g.append('title').text(r.label + ': ' + fmt(r.v));
-    g.on('click', () => setPlace('A', r.iso));
+    g.on('click', () => setPlace(r.iso));
   });
   el.append(svg.node());
 }
@@ -249,23 +266,29 @@ function drawRankShift() {
   const byHome = ranked.slice().sort((a, b) => b.now[0] - a.now[0]);
   const rows = byHome.slice(0, 12).map((r) => ({ label: r.name, iso: r.iso, v: r.now[0] }))
     .concat([{ gap: true }], byHome.slice(-12).map((r) => ({ label: r.name, iso: r.iso, v: r.now[0] })));
-  hbar($('rankChart'), rows, pct1, (r) => (r.iso === place.A.iso ? 'var(--b)' : 'var(--c0)'), false);
+  hbar($('rankChart'), rows, pct1, (r) => (r.iso === places[0].iso ? 'var(--b)' : 'var(--c0)'), false);
   const byChg = ranked.filter((r) => !isNaN(r.chg)).sort((a, b) => b.chg - a.chg);
   const sh = byChg.slice(0, 10).map((r) => ({ label: r.name, iso: r.iso, v: r.chg }))
     .concat([{ gap: true }], byChg.slice(-10).map((r) => ({ label: r.name, iso: r.iso, v: r.chg })));
-  hbar($('shiftChart'), sh, (v) => pp(v), (r) => (r.iso === place.A.iso ? 'var(--b)' : 'var(--c1)'), true);
+  hbar($('shiftChart'), sh, (v) => pp(v), (r) => (r.iso === places[0].iso ? 'var(--b)' : 'var(--c1)'), true);
 }
 
 /* ---------- tables and text ---------- */
-function drawCompareTable(sa, sb, la, lb) {
+function drawCompareTable(series, labels) {
   const end = +utc(meta.last_date), t = $('cmpTable'); clear(t);
   const th = document.createElement('thead'), tr = document.createElement('tr');
-  ['Latest 7 days', la, lb, 'Difference (pts)'].forEach((h) => tr.append(txt('th', h)));
+  tr.append(txt('th', 'Latest 7 days'));
+  labels.forEach((l, i) => { const h = txt('th', l); h.style.color = PCOL[i]; tr.append(h); });
   th.append(tr); t.append(th);
   const tb = document.createElement('tbody');
   for (let b = 0; b < 4; b++) {
-    const a = meanWin(sa, b, end, 7), c = meanWin(sb, b, end, 7), r = document.createElement('tr');
-    [SHORT[b], fmtVal(a, b), fmtVal(c, b), isNaN(a - c) ? '—' : pp((a - c) * 100)].forEach((v) => r.append(txt('td', v)));
+    const vals = series.map((s) => meanWin(s, b, end, 7)), r = document.createElement('tr');
+    r.append(txt('td', SHORT[b]));
+    vals.forEach((v, i) => {
+      const td = txt('td', fmtVal(v, b));
+      if (i > 0 && !isNaN(v - vals[0])) td.append(txt('span', '  ' + pp((v - vals[0]) * 100), 'muted small'));
+      r.append(td);
+    });
     tb.append(r);
   }
   t.append(tb);
@@ -281,9 +304,9 @@ function drawKpis(s, label) {
     d.append(txt('div', isNaN(c) ? '—' : pp(c) + ' pts vs the 7 days before', 'chg ' + cls));
     el.append(d);
   });
-  const rank = ranked.slice().sort((a, b) => b.now[0] - a.now[0]).findIndex((r) => r.iso === place.A.iso);
+  const rank = ranked.slice().sort((a, b) => b.now[0] - a.now[0]).findIndex((r) => r.iso === places[0].iso);
   const d = document.createElement('div'); d.className = 'kpi';
-  d.append(txt('div', 'Rank for staying home, ' + (names[place.A.iso] || place.A.iso), 'lab'),
+  d.append(txt('div', 'Rank for staying home, ' + (names[places[0].iso] || places[0].iso), 'lab'),
     txt('div', rank < 0 ? 'n/a' : '#' + (rank + 1) + ' of ' + ranked.length, 'val'), txt('div', rank < 0 ? 'fewer than ' + MIN_AREAS + ' areas, not ranked' : 'countries with ' + MIN_AREAS + '+ areas', 'chg flat'));
   el.append(d);
 }
@@ -302,46 +325,49 @@ function drawTable() {
   rows.forEach((r) => {
     const row = document.createElement('tr');
     [r.name, String(r.n), pct1(r.now[0]), pct1(r.now[1]), pct2(r.now[2]), pct2(r.now[3]), isNaN(r.chg) ? '—' : pp(r.chg)].forEach((v) => row.append(txt('td', v)));
-    row.onclick = () => setPlace('A', r.iso);
+    row.onclick = () => setPlace(r.iso);
     tb.append(row);
   });
   t.append(tb);
 }
-function legends(la, lb) {
+function legends(labels) {
   const c = $('cmpLegend'); clear(c);
-  [['var(--a)', la], ['var(--b)', lb]].forEach(([col, n]) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = col; s.append(i, n); c.append(s); });
+  labels.map((n, i) => [PCOL[i], n]).forEach(([col, n]) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = col; s.append(i, n); c.append(s); });
   const l = $('stackLegend'); clear(l);
   BANDS.forEach((n, b) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = 'var(--c' + b + ')'; s.append(i, n); l.append(s); });
 }
 
 /* ---------- orchestration ---------- */
-function setPlace(key, iso) {
-  place[key] = { iso, area: '' };
-  fillAreas(key);
+function setPlace(iso) {
+  places[0] = { iso, area: '' };
+  pickerParts[0].q.value = '';
+  fillAreas(0);
   update();
-  if (key === 'A') $('compare').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('compare').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function saveHash() {
-  const p = new URLSearchParams({ a: place.A.iso, b: place.B.iso, band: band });
-  if (place.A.area) p.set('aa', place.A.area);
-  if (place.B.area) p.set('ba', place.B.area);
+  const p = new URLSearchParams({ p: places.map((x) => x.iso + (x.area ? ':' + x.area : '')).join(','), band: band });
   history.replaceState(null, '', '#' + p.toString());
 }
 async function update() {
   const my = ++token;
   saveHash();
-  const [sa, sb, ma, mb] = await Promise.all([getSeries(place.A), getSeries(place.B), loadAreas(place.A.iso), loadAreas(place.B.iso)]);
+  const [series, maps] = await Promise.all([Promise.all(places.map(getSeries)), Promise.all(places.map((p) => loadAreas(p.iso)))]);
   if (my !== token) return;
-  const la = placeName(place.A, ma), lb = placeName(place.B, mb);
-  legends(la, lb);
-  drawCompare(sa, sb, la, lb);
-  drawCompareTable(sa, sb, la, lb);
-  drawKpis(sa, la);
-  $('stackTitle').textContent = 'Distance travelled over time, ' + la;
-  drawStack(sa);
+  const labels = places.map((p, i) => placeName(p, maps[i]));
+  legends(labels);
+  drawCompare(series, labels);
+  drawCompareTable(series, labels);
+  drawKpis(series[0], labels[0]);
+  $('stackTitle').textContent = 'Distance travelled over time, ' + labels[0];
+  drawStack(series[0]);
   drawRankShift();
-  const end = +utc(meta.last_date), d = meanWin(sa, band, end, 7) - meanWin(sb, band, end, 7);
-  $('cmpNote').textContent = isNaN(d) ? '' : 'In the latest 7 days the ' + SHORT[band] + ' share in ' + la + ' is ' + Math.abs(d * 100).toFixed(1) + ' points ' + (d >= 0 ? 'above' : 'below') + ' ' + lb + '.';
+  const end = +utc(meta.last_date), base = meanWin(series[0], band, end, 7), sentences = [];
+  for (let i = 1; i < places.length; i++) {
+    const d = meanWin(series[i], band, end, 7) - base;
+    if (!isNaN(d)) sentences.push(labels[i] + ' is ' + Math.abs(d * 100).toFixed(1) + ' points ' + (d >= 0 ? 'above' : 'below') + ' ' + labels[0]);
+  }
+  $('cmpNote').textContent = sentences.length ? 'In the latest 7 days, for the ' + SHORT[band] + ' share: ' + sentences.join('; ') + '.' : '';
 }
 function lede() {
   const hi = ranked.slice().sort((a, b) => b.now[0] - a.now[0]);
@@ -352,9 +378,15 @@ function lede() {
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   const ok = (i) => i && names[i] && countries[i];
-  if (ok(p.get('a'))) place.A.iso = p.get('a');
-  if (ok(p.get('b'))) place.B.iso = p.get('b');
-  place.A.area = p.get('aa') || ''; place.B.area = p.get('ba') || '';
+  let list = [];
+  if (p.get('p')) {
+    list = p.get('p').split(',').map((t) => { const [iso, area] = t.split(':'); return { iso, area: area || '' }; }).filter((x) => ok(x.iso));
+  } else if (ok(p.get('a')) || ok(p.get('b'))) {
+    if (ok(p.get('a'))) list.push({ iso: p.get('a'), area: p.get('aa') || '' });
+    if (ok(p.get('b'))) list.push({ iso: p.get('b'), area: p.get('ba') || '' });
+  }
+  if (list.length === 1) list.push(list[0].iso === 'GBR' ? { iso: 'USA', area: '' } : { iso: 'GBR', area: '' });
+  if (list.length) places.splice(0, places.length, ...list.slice(0, MAX_PLACES));
   if (['0', '1', '2', '3'].includes(p.get('band'))) band = +p.get('band');
 }
 
@@ -373,15 +405,22 @@ async function init() {
   readHash();
   computeStats();
   lede();
-  buildPicker('A', 'a'); buildPicker('B', 'b');
+  buildPickers();
+  $('addPlace').onclick = () => {
+    if (places.length >= MAX_PLACES) return;
+    const used = new Set(places.map((x) => x.iso));
+    const next = ['PAK', 'IND', 'BRA', 'NGA', 'DEU', 'JPN'].find((i) => !used.has(i) && countries[i]) || Object.keys(countries).find((i) => !used.has(i));
+    places.push({ iso: next, area: '' });
+    buildPickers(); places.forEach((_, k) => fillAreas(k)); update();
+  };
   $('band').value = String(band); $('smooth').checked = smooth;
   $('band').onchange = (e) => { band = +e.target.value; update(); };
   $('smooth').onchange = (e) => { smooth = e.target.checked; update(); };
   $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
   drawTable();
-  fillAreas('A'); fillAreas('B');
+  places.forEach((_, k) => fillAreas(k));
   update();
-  window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); ['A', 'B'].forEach((k) => fillAreas(k)); update(); });
+  window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); buildPickers(); places.forEach((_, k) => fillAreas(k)); update(); });
   let raf = 0;
   window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); });
 }

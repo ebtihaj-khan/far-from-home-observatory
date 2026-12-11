@@ -16,12 +16,10 @@
   </header>
 
   <section class="card" id="compare">
-    <h2>Compare two places</h2>
-    <p class="sub">Pick a country, and optionally a district inside it, on each side. Shares are the proportion of phone pings by distance from the device's home.</p>
-    <div class="pickers">
-      <div class="picker" id="pickA"></div>
-      <div class="picker" id="pickB"></div>
-    </div>
+    <h2>Compare places</h2>
+    <p class="sub">Pick a country, and optionally a district inside it, for each place. Add up to four. Shares are the proportion of phone pings by distance from the device's home.</p>
+    <div class="pickers" id="pickers"></div>
+    <button type="button" class="btn" id="addPlace">+ Add a place (up to 4)</button>
     <div class="row controls">
       <label>Distance band
         <select id="band" class="sel">
@@ -43,7 +41,7 @@
 
   <section class="card">
     <h2 id="stackTitle">Distance travelled over time</h2>
-    <p class="sub">First place above. Each bar adds to 100%.</p>
+    <p class="sub">For the first place above. Each bar adds to 100%.</p>
     <div class="legend" id="stackLegend"></div>
     <div class="chart" id="stackChart"></div>
   </section>
