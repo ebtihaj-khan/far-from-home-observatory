@@ -36,6 +36,8 @@ fewer than `min_areas` areas, or distance shares that do not add up to about 1.
 
 ## Things to know
 
+- Browsers cache scripts for 10 minutes on Pages. When you change `assets/app.js` or `assets/style.css`, bump the `?v=` number on their links in `index.html`.
+
 - HDX no longer lists the two August 2026 files. Their data was seeded from earlier downloads and stays in
   the repo, so a `--force` run cannot rebuild August.
 - Shares are not population weighted and the data has no counts of people.

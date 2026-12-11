@@ -424,27 +424,34 @@ async function init() {
     $('lede').className = 'lede fail';
     return;
   }
-  readHash();
-  computeStats();
-  lede();
-  buildPickers();
-  $('addPlace').onclick = () => {
-    if (places.length >= MAX_PLACES) return;
-    const used = new Set(places.map((x) => x.iso));
-    const next = ['PAK', 'IND', 'BRA', 'NGA', 'DEU', 'JPN'].find((i) => !used.has(i) && countries[i]) || Object.keys(countries).find((i) => !used.has(i));
-    places.push({ iso: next, area: '' });
-    buildPickers(); places.forEach((_, k) => fillAreas(k)); update();
-  };
-  $('band').value = String(band); $('smooth').checked = smooth;
-  $('band').onchange = (e) => { band = +e.target.value; update(); };
-  $('smooth').onchange = (e) => { smooth = e.target.checked; update(); };
-  $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
-  drawTable();
-  places.forEach((_, k) => fillAreas(k));
-  update();
-  window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); buildPickers(); places.forEach((_, k) => fillAreas(k)); update(); });
-  let raf = 0;
-  window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); });
+  try {
+    readHash();
+    computeStats();
+    lede();
+    buildPickers();
+    $('addPlace').onclick = () => {
+      if (places.length >= MAX_PLACES) return;
+      const used = new Set(places.map((x) => x.iso));
+      const next = ['DEU', 'FRA', 'JPN', 'BRA', 'IND', 'NGA'].find((i) => !used.has(i) && countries[i]) || Object.keys(countries).find((i) => !used.has(i));
+      places.push({ iso: next, area: '' });
+      buildPickers(); places.forEach((_, k) => fillAreas(k)); update();
+    };
+    $('band').value = String(band); $('smooth').checked = smooth;
+    $('band').onchange = (e) => { band = +e.target.value; update(); };
+    $('smooth').onchange = (e) => { smooth = e.target.checked; update(); };
+    $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
+    drawTable();
+    places.forEach((_, k) => fillAreas(k));
+    update();
+    window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); buildPickers(); places.forEach((_, k) => fillAreas(k)); update(); });
+    let raf = 0;
+    window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); });
+
+  } catch (e) {
+    $('lede').textContent = 'Something went wrong while drawing the page: ' + e.message + '. Try a hard refresh.';
+    $('lede').className = 'lede fail';
+    console.error(e);
+  }
 }
 init();
 })();
