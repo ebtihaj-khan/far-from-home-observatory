@@ -58,7 +58,8 @@ button,select,input{font:inherit;color:inherit}
 .sel{background:var(--raised);border:1px solid var(--rule);border-radius:6px;padding:5px 8px;max-width:100%}
 .editor{padding:4px 0 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;align-items:end}
 .editor[hidden]{display:none}
-.editor label{display:grid;gap:3px;font-size:13px;color:var(--ink2)}
+.editor label{display:grid;gap:3px;font-size:13px;color:var(--ink2);min-width:0}
+.editor .sel{width:100%;min-width:0;text-overflow:ellipsis}
 .editor .acts{display:flex;gap:8px}
 
 /* sections: narrow text rail, wide chart */
@@ -115,6 +116,9 @@ details.how summary{cursor:pointer;font:600 20px var(--cond)}
 details.how p{max-width:72ch;color:var(--ink2);font-size:15px}
 footer{border-top:1px solid var(--rule);padding-top:16px;color:var(--ink2);font-size:13.5px;max-width:80ch}
 
+@media (max-width:640px){
+  .barwrap:has(.editor:not([hidden])){position:static}
+}
 @media (max-width:860px){
   .sec{grid-template-columns:1fr;gap:14px;padding:24px 0}
   .top h1{font-size:36px}
