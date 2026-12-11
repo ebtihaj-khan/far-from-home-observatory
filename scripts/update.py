@@ -220,19 +220,146 @@ def find_events(result):
             "shared_min": SHARED_MIN, "countries": per_country, "days": days}
 
 
+HOT_WINDOW = 120      # days of continuous data used to find the usual level of an area
+HOT_MIN_DAYS = 56
+HOT_RECENT = 35       # episodes that ended within this many days of the last date are kept
+HOT_Z = 4.0           # robust z-score of the area against its own day-to-day variation
+HOT_Z_PEERS = 4.0     # and against the other areas of the country on the same day
+HOT_MIN_PTS = {"home": 2.0, "long": 1.5}    # and a difference of at least this many points
+HOT_MAX_NOISE = {"home": 2.0, "long": 1.0}  # areas noisier than this (points) are skipped
+HOT_MIN_AREAS = 20
+HOT_MIN_GROUP = 3     # neighbouring areas that make a one-day signal count
+HOT_TOP = 12
+HOT_METRICS = {"home": lambda v: v[0], "long": lambda v: v[2] + v[3]}
+
+
+def select_panel(areas):
+    """The fixed panel of a country: areas of the finest level with data on PANEL_MIN of the dates."""
+    dates = sorted({d for a in areas.values() for d in a[1]})
+    need = PANEL_MIN * len(dates)
+    eligible = {aid: a for aid, a in areas.items() if len(a[1]) >= need}
+    if not eligible:
+        return dates, {}
+    finest = max(a[0] for a in eligible.values())
+    return dates, {aid: a for aid, a in eligible.items() if a[0] == finest}
+
+
+def parent_id(aid, level):
+    """GADM ids look like DEU.14.7_1. The parent of a level 2 area is DEU.14_1."""
+    if level < 2:
+        return None
+    return ".".join(aid.split("_")[0].split(".")[:-1]) + "_1"
+
+
+def find_hotspots(areas, names):
+    """Regions where the home share or the share of trips of 10 km or more left the usual level of each
+    area, beyond what the whole country did that day and beyond what the other areas did, in the same
+    direction. One area needs 2 days in a row. A one-day signal counts when 3 or more neighbouring areas
+    show it. Neighbouring areas with the same signal form one group."""
+    from datetime import date, timedelta
+    dates, panel = select_panel(areas)
+    if len(panel) < HOT_MIN_AREAS or not dates:
+        return []
+    dd = [date.fromisoformat(d) for d in dates]
+    start = len(dd) - 1
+    while start > 0 and (dd[start] - dd[start - 1]).days <= 3:
+        start -= 1
+    idx = [i for i in range(start, len(dd)) if (dd[-1] - dd[i]).days < HOT_WINDOW]
+    if len(idx) < HOT_MIN_DAYS:
+        return []
+    run = [dates[i] for i in idx]
+    wds = [dd[i].weekday() for i in idx]
+    nrun = len(run)
+    episodes = []
+    for metric, fn in HOT_METRICS.items():
+        dev, usual, raw = {}, {}, {}
+        for aid, a in panel.items():
+            vals = [fn(a[1][d]) / SCALE if d in a[1] else None for d in run]
+            by = {}
+            for v, w in zip(vals, wds):
+                if v is not None:
+                    by.setdefault(w, []).append(v)
+            med = {w: statistics.median(x) for w, x in by.items()}
+            raw[aid] = vals
+            usual[aid] = [None if v is None else med[w] for v, w in zip(vals, wds)]
+            dev[aid] = [None if v is None else v - med[w] for v, w in zip(vals, wds)]
+        cdev = []
+        for k in range(nrun):
+            xs = [dev[a][k] for a in dev if dev[a][k] is not None]
+            cdev.append(statistics.median(xs) if len(xs) >= DAY_MIN * len(panel) else None)
+        rel = {a: [None if (x is None or c is None) else x - c for x, c in zip(dev[a], cdev)] for a in dev}
+        peer = []
+        for k in range(nrun):
+            xs = [rel[a][k] for a in rel if rel[a][k] is not None]
+            peer.append(max(1.4826 * statistics.median(abs(x) for x in xs), 0.0005) if len(xs) >= 10 else None)
+        for aid in rel:
+            obs = [r for r in rel[aid] if r is not None]
+            if len(obs) < HOT_MIN_DAYS:
+                continue
+            sigma = max(1.4826 * statistics.median(abs(r) for r in obs), 0.0005)
+            if sigma * 100 > HOT_MAX_NOISE[metric]:
+                continue
+            flagged = []
+            for k, r in enumerate(rel[aid]):
+                if r is None or peer[k] is None:
+                    continue
+                if abs(r) / sigma >= HOT_Z and abs(r) / peer[k] >= HOT_Z_PEERS and abs(r) * 100 >= HOT_MIN_PTS[metric]:
+                    flagged.append((k, r / sigma, r))
+            cluster = []
+            for f in flagged + [None]:
+                if f is not None and cluster and f[0] - cluster[-1][0] <= 2 and (f[1] > 0) == (cluster[-1][1] > 0):
+                    cluster.append(f)
+                    continue
+                if len(cluster) >= 1 and nrun - 1 - cluster[-1][0] <= HOT_RECENT:
+                    n = len(cluster)
+                    episodes.append({"aid": aid, "metric": metric, "s": cluster[0][0], "e": cluster[-1][0], "n": n,
+                                     "rel": sum(c[2] for c in cluster) / n * 100, "z": sum(c[1] for c in cluster) / n,
+                                     "val": sum(raw[aid][c[0]] for c in cluster) / n, "usual": sum(usual[aid][c[0]] for c in cluster) / n})
+                cluster = [f] if f is not None else []
+    # group neighbouring areas: same parent, metric and direction, with overlapping dates
+    groups = {}
+    for ep in episodes:
+        pid = parent_id(ep["aid"], panel[ep["aid"]][0])
+        key = (pid or ep["aid"], ep["metric"], ep["rel"] > 0)
+        groups.setdefault(key, []).append(ep)
+    out = []
+    for (pid, metric, up), eps in groups.items():
+        eps.sort(key=lambda e: e["s"])
+        merged = []
+        for ep in eps:
+            if merged and ep["s"] <= merged[-1][0]["e"] + 1:
+                merged[-1].append(ep)
+                merged[-1][0]["e"] = max(merged[-1][0]["e"], ep["e"])
+            else:
+                merged.append([{"s": ep["s"], "e": ep["e"]}, ep])
+        for m in merged:
+            members = sorted(m[1:], key=lambda e: abs(e["z"]), reverse=True)
+            k = len(members)
+            # one area needs 2 days in a row. A one-day signal counts when 3 or more neighbouring areas show it.
+            if k < HOT_MIN_GROUP and max(e["n"] for e in members) < 2:
+                continue
+            out.append([names.get(members[0]["aid"], members[0]["aid"]), pid, metric, run[m[0]["s"]], run[m[0]["e"]], k,
+                        round(sum(e["rel"] for e in members) / k, 2), round(sum(e["z"] for e in members) / k, 1),
+                        round(sum(e["val"] for e in members) / k, 4), round(sum(e["usual"] for e in members) / k, 4),
+                        [[e["aid"], names.get(e["aid"], e["aid"]), round(e["rel"], 2), round(e["z"], 1)] for e in members[:5]]])
+    out.sort(key=lambda g: (g[5] ** 0.5) * abs(g[7]), reverse=True)
+    return out[:HOT_TOP]
+
+
 def rebuild_countries():
     """Rebuild countries.json from every stored area file, one country at a time."""
     root = os.path.join(DATA, "areas")
     months = sorted(m for m in os.listdir(root) if m[:2] == "20")
     isos = sorted({fn[:-5] for m in months for fn in os.listdir(os.path.join(root, m)) if fn.endswith(".json")})
-    result = {}
+    result, hot = {}, {}
     for iso in isos:
-        areas = {}
+        areas, names = {}, {}
         for m in months:
             f = read_json(os.path.join(root, m, iso + ".json"), None)
             if not f:
                 continue
-            for aid, _name, level, flat in f["areas"]:
+            for aid, name, level, flat in f["areas"]:
+                names[aid] = name
                 a = areas.setdefault(aid, [level, {}])
                 for k, d in enumerate(f["dates"]):
                     v = flat[k * 4:k * 4 + 4]
@@ -244,6 +371,9 @@ def rebuild_countries():
         series, n = res
         dates = sorted(series)
         result[iso] = {"dates": dates, "v": [x for d in dates for x in series[d]], "n": n}
+        groups = find_hotspots(areas, names)
+        if groups:
+            hot[iso] = groups
     if len(result) < 20:
         raise RuntimeError(f"country rebuild produced only {len(result)} countries")
     write_json(os.path.join(DATA, "countries.json"), result)
@@ -251,6 +381,11 @@ def rebuild_countries():
     os.makedirs(os.path.join(DATA, "derived"), exist_ok=True)
     write_json(os.path.join(DATA, "derived", "events.json"), events)
     print(f"events: {sum(len(v) for v in events['countries'].values())} flagged days in {len(events['countries'])} countries, {len(events['days'])} shared days", flush=True)
+    last = max(c["dates"][-1] for c in result.values())
+    write_json(os.path.join(DATA, "derived", "hotspots.json"), {
+        "last_date": last, "z_min": HOT_Z, "z_min_peers": HOT_Z_PEERS, "min_points": HOT_MIN_PTS, "max_noise_points": HOT_MAX_NOISE,
+        "window_days": HOT_WINDOW, "recent_days": HOT_RECENT, "min_group": HOT_MIN_GROUP, "countries": hot})
+    print(f"hotspots: {sum(len(v) for v in hot.values())} groups in {len(hot)} countries", flush=True)
     return len(result)
 
 

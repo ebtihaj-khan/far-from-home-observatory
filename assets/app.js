@@ -21,6 +21,7 @@ const countries = {}, nAreas = {}, areaCache = {};
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let state = { series: null, labels: null, maps: null };
 let editing = -1, editor = null;
+let hotData = null, hotIso = null;
 let evOwn = {}, evShared = new Map(), evMeta = null, evOn = true;
 let anoms = [], syncDays = [], worldSeries = null, worldAreas = 0, ranked = [], stats = [];
 let band = 0, view = 'level', smooth = true, sortKey = 'home', sortDir = -1, token = 0, drewOnce = false;
@@ -569,6 +570,58 @@ function drawAnoms() {
   const note = $('syncNote'); clear(note);
   if (syncDays.length) note.append(txt('div', 'Days when ' + (evMeta ? evMeta.shared_min : 5) + ' or more countries were unusual at once: ' + syncDays.slice(0, 6).map(([x, n]) => fmtDY(new Date(x)) + ' (' + n + ')').join(', ') + '.'));
 }
+/* ---------- local hotspots ---------- */
+const HOT_WHAT = { home: 'Share at home', long: 'Trips of 10 km or more' };
+function buildHotSelect() {
+  const sel = $('hotCountry'); clear(sel);
+  sel.append(new Option('Choose a country', ''));
+  ranked.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((r) => {
+    const n = hotData && hotData.countries[r.iso] ? hotData.countries[r.iso].length : 0;
+    sel.append(new Option(r.name + (n ? ' (' + n + ')' : ''), r.iso));
+  });
+  sel.onchange = () => { hotIso = sel.value || null; drawHotspots(); };
+}
+function setFirstArea(iso, aid) {
+  places[0] = { iso, area: aid };
+  if (editing === 0) closeEditor();
+  update();
+  $('compare').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+}
+function drawHotspots() {
+  const sec = $('hotspots');
+  if (!hotData) { sec.hidden = true; return; }
+  const sel = $('hotCountry'), iso = hotIso || places[0].iso;
+  sel.value = [...sel.options].some((o) => o.value === iso) ? iso : '';
+  const t = $('hotTable'); clear(t);
+  const list = hotData.countries[sel.value] || [];
+  const th = document.createElement('thead'), tr = document.createElement('tr');
+  ['Where', 'What changed', 'Dates', 'Change', 'Strength'].forEach((h) => tr.append(txt('th', h)));
+  th.append(tr); t.append(th);
+  const tb = document.createElement('tbody');
+  list.forEach(([label, , metric, s, e, k, rel, z, val, usual, members]) => {
+    const row = document.createElement('tr'); row.className = 'click'; row.tabIndex = 0;
+    const where = document.createElement('td'), nm = txt('strong', k > 1 ? label + ' and ' + (k - 1) + ' nearby area' + (k > 2 ? 's' : '') : label);
+    where.append(nm);
+    if (k > 1) {
+      const others = members.slice(1).map((m) => m[1]), more = k - 1 - others.length;
+      where.append(txt('span', 'Also ' + others.join(', ') + (more > 0 ? ' and ' + more + ' more' : ''), 'cellsub'));
+    }
+    const chg = document.createElement('td');
+    chg.append(txt('span', fmtDev(rel) + ' pts'), txt('span', 'from ' + pct1(usual) + ' to ' + pct1(val), 'cellsub'));
+    [where, txt('td', HOT_WHAT[metric]), txt('td', s === e ? fmtDY(utc(s)) : fmtD(utc(s)) + ' to ' + fmtDY(utc(e))), chg, txt('td', Math.abs(z).toFixed(0) + '×')]
+      .forEach((c) => row.append(c));
+    row.title = 'Load ' + members[0][1] + ' as the first place';
+    const go = () => setFirstArea(sel.value, members[0][0]);
+    row.onclick = go; row.onkeydown = (ev) => { if (ev.key === 'Enter') go(); };
+    tb.append(row);
+  });
+  if (!list.length) {
+    const row = document.createElement('tr'), td = txt('td', sel.value ? 'No hotspots in the last ' + hotData.recent_days + ' days.' : 'Choose a country with at least ' + MIN_AREAS + ' areas.');
+    td.colSpan = 5; row.append(td); tb.append(row);
+  }
+  t.append(tb);
+}
+
 function hbar(el, rows, fmt, fillFn, strokeFn, diverge) {
   clear(el);
   if (!rows.length) return;
@@ -656,6 +709,7 @@ async function update() {
   drawScatter();
   drawSpread(maps);
   drawAnoms();
+  drawHotspots();
   drawRankShift();
 }
 function lede() {
@@ -687,6 +741,7 @@ async function init() {
     const [nm, cs] = await Promise.all([fetchJSON('data/country_names.json'), fetchJSON('data/countries.json')]);
     names = nm;
     loadEventsData(await fetchJSON('data/derived/events.json').catch(() => null));
+    hotData = await fetchJSON('data/derived/hotspots.json').catch(() => null);
     for (const iso of Object.keys(cs)) { countries[iso] = mkSeries(cs[iso].dates, cs[iso].v); nAreas[iso] = cs[iso].n || 0; }
   } catch (e) {
     $('lede').textContent = 'The data could not be loaded. ' + e.message;
@@ -706,6 +761,7 @@ async function init() {
     $('anomOnly').onchange = drawAnoms;
     $('search').oninput = drawTable; $('hideSmall').onchange = drawTable;
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && editing >= 0) closeEditor(); });
+    buildHotSelect();
     drawTable();
     update();
     window.addEventListener('hashchange', () => { readHash(); $('band').value = String(band); $('view').value = view; closeEditor(); update(); });
