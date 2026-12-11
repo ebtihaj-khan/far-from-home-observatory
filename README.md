@@ -47,4 +47,6 @@ fewer than `min_areas` areas, or distance shares that do not add up to about 1.
 
 ## Licence
 
+Fonts: Barlow and Barlow Condensed, SIL Open Font License 1.1, served from `assets/fonts/`.
+
 Code: MIT. Data: CC BY 4.0, from Meta Data for Good via HDX. See `LICENSE-DATA.md`.

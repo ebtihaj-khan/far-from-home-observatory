@@ -5,101 +5,141 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Movement range dashboard</title>
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
-<link rel="stylesheet" href="assets/style.css?v=7">
+<link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/style.css?v=9">
 </head>
 <body>
-<main class="wrap">
-  <header>
-    <h1>Movement range dashboard</h1>
-    <p class="lede" id="lede">Loading data…</p>
-    <p class="muted small" id="through"></p>
+<div class="wrap">
+  <header class="top">
+    <div class="ring" id="worldRing" aria-hidden="true"></div>
+    <div>
+      <h1>Movement range dashboard</h1>
+      <p class="lede" id="lede">Loading data…</p>
+      <p class="through" id="through"></p>
+    </div>
   </header>
 
-  <section class="card" id="compare">
-    <h2>Compare places</h2>
-    <p class="sub">Pick a country, and optionally a district inside it, for each place. Add up to four. Shares are the proportion of phone pings by distance from the device's home.</p>
-    <div class="pickers" id="pickers"></div>
-    <button type="button" class="btn" id="addPlace">+ Add a place (up to 4)</button>
-    <div class="row controls">
-      <label>Distance band
-        <select id="band" class="sel">
-          <option value="0">0 km (at home)</option>
-          <option value="1">0–10 km</option>
-          <option value="2">10–100 km</option>
-          <option value="3">100+ km</option>
-        </select>
-      </label>
-      <label class="chk"><input type="checkbox" id="smooth" checked> 7-day average</label>
+  <div class="barwrap">
+    <div class="bar">
+      <div class="chips" id="chips" role="group" aria-label="Places being compared"></div>
+      <button type="button" class="btn" id="addPlace">Add place</button>
+      <div class="opts">
+        <label>Distance band
+          <select id="band" class="sel">
+            <option value="0">0 km (at home)</option>
+            <option value="1">0–10 km</option>
+            <option value="2">10–100 km</option>
+            <option value="3">100+ km</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="smooth" checked> 7-day average</label>
+      </div>
     </div>
-    <div class="legend" id="cmpLegend"></div>
-    <div class="chart" id="cmpChart" aria-live="polite"></div>
-    <div class="tw"><table id="cmpTable"></table></div>
-    <p class="muted small" id="cmpNote"></p>
-  </section>
+    <div class="editor" id="editor" hidden></div>
+  </div>
 
-  <section class="kpis" id="kpis"></section>
+  <main>
+    <section class="sec first" id="compare">
+      <div class="rail">
+        <h2>Compare places</h2>
+        <p>Share of phone pings by distance from the device's home. Choose up to four places in the bar above. Each can be a whole country or one district.</p>
+        <div class="find" id="cmpNote"></div>
+      </div>
+      <div class="body">
+        <div class="chart" id="cmpChart" aria-live="polite"></div>
+        <div class="tw"><table id="cmpTable"></table></div>
+      </div>
+    </section>
 
-  <section class="grid2">
-    <div class="card">
-      <h2>Weekly rhythm</h2>
-      <p class="sub">Share at home by day of the week, as points above or below each place's own weekly average. Last 12 weeks.</p>
-      <div class="chart" id="rhythmChart"></div>
-      <div class="small muted" id="rhythmNote"></div>
-    </div>
-    <div class="card">
-      <h2>Mobility profile of countries</h2>
-      <p class="sub">Each dot is a country. Right means more time at home, up means more trips of 10 km or more. Click a dot to load it as the first place.</p>
-      <div class="chart" id="scatterChart"></div>
-    </div>
-  </section>
+    <div class="stats" id="kpis"></div>
 
-  <section class="card">
-    <h2>Spread between districts</h2>
-    <p class="sub">Share at home in each district of the countries above, latest 7 days. The shaded band is the middle half of districts, the grey line the median. Coloured dots are the districts you picked.</p>
-    <div class="chart" id="spreadChart"></div>
-  </section>
+    <section class="sec" id="rhythm">
+      <div class="rail">
+        <h2>Weekly rhythm</h2>
+        <p>Share at home by day of the week, as points above or below each place's own weekly average. Last 12 weeks.</p>
+        <div class="find" id="rhythmNote"></div>
+      </div>
+      <div class="body"><div class="chart" id="rhythmChart"></div></div>
+    </section>
 
-  <section class="card">
-    <h2>Unusual days</h2>
-    <p class="sub">Days when a country's share at home departed most from its own usual level for that weekday, over the last 90 days. Strength says how many times its normal day-to-day variation the gap was. Public holidays and large events tend to show up here, but the data cannot say why.</p>
-    <label class="chk muted small"><input type="checkbox" id="anomOnly"> Only the countries I am comparing</label>
-    <div class="tw"><table id="anomTable"></table></div>
-    <p class="muted small" id="syncNote"></p>
-  </section>
+    <section class="sec" id="profile">
+      <div class="rail">
+        <h2>Mobility profile</h2>
+        <p>Each mark is a country. Further right means more time at home, higher means more trips of 10 km or more. Click a mark to load that country as the first place.</p>
+        <div class="find" id="scatterNote"></div>
+      </div>
+      <div class="body"><div class="chart" id="scatterChart"></div></div>
+    </section>
 
-  <section class="grid2">
-    <div class="card">
-      <h2>Countries that stay home most and least</h2>
-      <p class="sub">Share at home, average of the latest 7 days. Click a bar to load that country as the first place. Countries you are comparing are coloured.</p>
-      <div class="chart" id="rankChart"></div>
-    </div>
-    <div class="card">
-      <h2>Biggest changes in staying home</h2>
-      <p class="sub">Percentage points, latest 7 days against the 7 days before. Small moves are mostly noise.</p>
-      <div class="chart" id="shiftChart"></div>
-    </div>
-  </section>
+    <section class="sec" id="spread">
+      <div class="rail">
+        <h2>Spread between districts</h2>
+        <p>Share at home in every district of the countries above, latest 7 days. The shaded band holds the middle half of districts and the line marks the median. Larger marks are the districts you chose.</p>
+        <div class="find" id="spreadNote"></div>
+      </div>
+      <div class="body"><div class="chart" id="spreadChart"></div></div>
+    </section>
 
-  <section class="card">
-    <h2>All countries</h2>
-    <p class="sub">Latest 7 days. Click a header to sort, a row to load it as the first place.</p>
-    <div class="row"><input id="search" class="sel" type="search" placeholder="Search countries" aria-label="Search countries"><label class="chk muted small"><input type="checkbox" id="hideSmall" checked> Hide countries with fewer than 20 areas (too noisy to rank)</label></div>
-    <div class="tw tall"><table id="allTable"></table></div>
-  </section>
+    <section class="sec" id="unusual">
+      <div class="rail">
+        <h2>Unusual days</h2>
+        <p>Days when a country's share at home departed most from its own usual level for that weekday, over the last 90 days. Strength counts how many times its normal day-to-day variation the gap was. Public holidays and large events tend to show up here, but the data cannot say why.</p>
+        <div class="find" id="syncNote"></div>
+      </div>
+      <div class="body">
+        <div class="tools"><label><input type="checkbox" id="anomOnly"> Only the countries I am comparing</label></div>
+        <div class="tw"><table id="anomTable"></table></div>
+      </div>
+    </section>
 
-  <details class="card">
-    <summary>How to read this</summary>
-    <p>Each day, each area reports what share of phone pings came from devices at a given distance from those devices' home. "0 km" means the device was at home. The four shares add to about 100%. A few values dip slightly below zero, which looks like privacy noise, and they are shown as given.</p>
-    <p>Rankings and the headline average leave out countries and territories with fewer than 20 areas, because their figures are very noisy. They stay in the table when the box is unticked. A country's figure is the plain average across its smallest administrative areas (GADM level 2 where available). It is not weighted by population, and the data holds no counts of people. A comparison shows how movement differs, and says nothing about how many people moved.</p>
-    <p>Districts are GADM units, so a city such as Karachi appears as a district. Small areas are noisier than countries. Names can repeat, so the district list shows the area code when two share a name.</p>
-    <p>HDX has withdrawn its two August files, so the first weeks of August come from the original downloads and are sparse (15 days in the month).</p>
-  </details>
+    <section class="sec" id="rankings">
+      <div class="rail">
+        <h2>Rankings</h2>
+        <p>Countries with at least 20 areas, latest 7 days. Countries you are comparing are coloured. Click a bar to load that country as the first place.</p>
+      </div>
+      <div class="body pair">
+        <div>
+          <h3>Staying home, most and least</h3>
+          <p class="sub">Share at home</p>
+          <div class="chart" id="rankChart"></div>
+        </div>
+        <div>
+          <h3>Biggest week-on-week moves</h3>
+          <p class="sub">Change in share at home, points. Small moves are mostly noise.</p>
+          <div class="chart" id="shiftChart"></div>
+        </div>
+      </div>
+    </section>
 
-  <footer class="muted small" id="foot">
+    <section class="sec" id="countries">
+      <div class="rail">
+        <h2>All countries</h2>
+        <p>Latest 7 days. Change is the week-on-week move in share at home. Swing is the gap between a country's highest and lowest weekday. Click a header to sort and a row to load the country as the first place.</p>
+      </div>
+      <div class="body">
+        <div class="tools">
+          <input id="search" class="sel" type="search" placeholder="Search countries" aria-label="Search countries">
+          <label><input type="checkbox" id="hideSmall" checked> Hide countries with fewer than 20 areas</label>
+        </div>
+        <div class="tw tall"><table id="allTable"></table></div>
+      </div>
+    </section>
+
+    <details class="how">
+      <summary>How to read this</summary>
+      <p>Each day, each area reports what share of phone pings came from devices at a given distance from those devices' home. "0 km" means the device was at home. The four shares add to about 100%. A few values dip slightly below zero, which looks like privacy noise, and they are shown as given.</p>
+      <p>A country's figure is the plain average across its smallest administrative areas (GADM level 2 where available). It is not weighted by population, and the data holds no counts of people. A comparison shows how movement differs, and says nothing about how many people moved.</p>
+      <p>Rankings and the world average leave out countries and territories with fewer than 20 areas, because their figures are very noisy. They stay in the table when the box is unticked.</p>
+      <p>Districts are GADM units, so a city such as Karachi appears as a district. Small areas are noisier than countries. Names can repeat, so the district list shows the area code when two share a name.</p>
+      <p>HDX has withdrawn its two August files, so the first weeks of August come from the original downloads and are sparse (15 days in the month).</p>
+    </details>
+  </main>
+
+  <footer>
     Source: Meta Data for Good, Movement Distribution, via the Humanitarian Data Exchange, licensed CC BY 4.0. Filtered, aggregated and reformatted for display. Not endorsed by Meta or HDX.
   </footer>
-</main>
+</div>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=7"></script>
+<script src="assets/app.js?v=9"></script>
 </body>
 </html>
