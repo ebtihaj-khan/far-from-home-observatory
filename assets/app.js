@@ -173,17 +173,14 @@ function openEditor(i) {
   const cs = document.createElement('select'); cs.className = 'sel';
   Object.keys(names).filter((k) => countries[k]).sort((a, b) => names[a].localeCompare(names[b])).forEach((k) => cs.append(new Option(names[k], k)));
   lc.append(cs);
-  const lq = document.createElement('label'); lq.append('Narrow the district list');
-  const q = document.createElement('input'); q.type = 'search'; q.className = 'sel'; q.placeholder = 'Type part of a name'; lq.append(q);
   const la = document.createElement('label'); la.append('District');
   const as = document.createElement('select'); as.className = 'sel'; la.append(as);
   const acts = div('acts');
   const done = txt('button', 'Done', 'btn solid'); done.type = 'button'; done.onclick = closeEditor; acts.append(done);
-  box.append(lc, la, lq, acts);
-  editor = { i, cs, q, as };
+  box.append(lc, la, acts);
+  editor = { i, cs, as };
   cs.value = places[i].iso;
-  cs.onchange = () => { places[i] = { iso: cs.value, area: '' }; q.value = ''; fillAreas(); update(); };
-  q.oninput = fillAreas;
+  cs.onchange = () => { places[i] = { iso: cs.value, area: '' }; fillAreas(); update(); };
   as.onchange = () => { places[i].area = as.value; update(); };
   fillAreas();
   renderBar();
@@ -192,20 +189,19 @@ function openEditor(i) {
 function closeEditor() { editing = -1; editor = null; $('editor').hidden = true; clear($('editor')); renderBar(); }
 function fillAreas() {
   if (!editor) return;
-  const { i, cs, q, as } = editor, p = places[i];
+  const { i, cs, as } = editor, p = places[i];
   cs.value = p.iso;
   clear(as); as.append(new Option('Whole country (average of districts)', '')); as.disabled = true;
   loadAreas(p.iso).then((m) => {
     if (!editor || editor.i !== i || places[i] !== p) return;
     const list = [...m.values()], cnt = {};
     list.forEach((a) => { cnt[a.name] = (cnt[a.name] || 0) + 1; });
-    const hasL2 = list.some((a) => a.level === 2), f = q.value.trim().toLowerCase();
+    const hasL2 = list.some((a) => a.level === 2);
     clear(as); as.append(new Option('Whole country (average of districts)', ''));
     list.sort((a, b) => a.name.localeCompare(b.name)).forEach((a) => {
       let label = a.name;
       if (hasL2 && a.level < 2) label += ' (region)';
       if (cnt[a.name] > 1) label += ', ' + a.id;
-      if (f && !label.toLowerCase().includes(f) && a.id !== p.area) return;
       as.append(new Option(label, a.id));
     });
     as.value = p.area; as.disabled = false;
