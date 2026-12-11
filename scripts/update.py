@@ -58,7 +58,7 @@ def http_open(url, tries=4):
     last = None
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "hdx-movement-dashboard/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "far-from-home-observatory/1.0"})
             return urllib.request.urlopen(req, timeout=120)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             last = e
