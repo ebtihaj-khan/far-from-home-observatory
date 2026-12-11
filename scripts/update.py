@@ -18,6 +18,7 @@ import csv
 import io
 import json
 import os
+import statistics
 import sys
 import time
 import urllib.error
@@ -176,6 +177,49 @@ def country_panel(areas):
     return out, len(panel)
 
 
+EVENT_Z = 5            # robust z-score of the daily home share against the usual for that weekday
+EVENT_MIN_PTS = 1.0    # and a difference of at least this many points
+EVENT_WINDOW = 120     # days of continuous data used to find the usual level
+EVENT_MIN_DAYS = 56
+EVENT_MIN_AREAS = 20   # same cutoff as the dashboard rankings
+SHARED_MIN = 5         # countries unusual on the same day
+
+
+def find_events(result):
+    """Flag days when the home share of a country was far from usual for that weekday.
+    Usual = median of the same weekday over the latest continuous run of daily data."""
+    from datetime import date
+    per_country, by_day = {}, {}
+    for iso, c in result.items():
+        if c["n"] < EVENT_MIN_AREAS:
+            continue
+        dates = [date.fromisoformat(d) for d in c["dates"]]
+        vals = [c["v"][i * 4] / SCALE for i in range(len(dates))]
+        start = len(dates) - 1
+        while start > 0 and (dates[start] - dates[start - 1]).days <= 3:
+            start -= 1
+        idx = [i for i in range(start, len(dates)) if (dates[-1] - dates[i]).days < EVENT_WINDOW]
+        if len(idx) < EVENT_MIN_DAYS:
+            continue
+        by_wd = {}
+        for i in idx:
+            by_wd.setdefault(dates[i].weekday(), []).append(vals[i])
+        usual = {w: statistics.median(a) for w, a in by_wd.items()}
+        res = [vals[i] - usual[dates[i].weekday()] for i in idx]
+        mad = max(statistics.median(abs(r) for r in res), 0.0005)
+        for i, r in zip(idx, res):
+            z = r / (1.4826 * mad)
+            if abs(z) >= EVENT_Z and abs(r) * 100 >= EVENT_MIN_PTS:
+                d = c["dates"][i]
+                per_country.setdefault(iso, []).append([d, round(z, 1), round(r * 100, 2), round(vals[i], 4), round(usual[dates[i].weekday()], 4)])
+                day = by_day.setdefault(d, [0, 0, 0])
+                day[0] += 1
+                day[1 if r > 0 else 2] += 1
+    days = sorted([d, *v] for d, v in by_day.items() if v[0] >= SHARED_MIN)
+    return {"band": 0, "z_min": EVENT_Z, "min_points": EVENT_MIN_PTS, "window_days": EVENT_WINDOW,
+            "shared_min": SHARED_MIN, "countries": per_country, "days": days}
+
+
 def rebuild_countries():
     """Rebuild countries.json from every stored area file, one country at a time."""
     root = os.path.join(DATA, "areas")
@@ -203,6 +247,10 @@ def rebuild_countries():
     if len(result) < 20:
         raise RuntimeError(f"country rebuild produced only {len(result)} countries")
     write_json(os.path.join(DATA, "countries.json"), result)
+    events = find_events(result)
+    os.makedirs(os.path.join(DATA, "derived"), exist_ok=True)
+    write_json(os.path.join(DATA, "derived", "events.json"), events)
+    print(f"events: {sum(len(v) for v in events['countries'].values())} flagged days in {len(events['countries'])} countries, {len(events['days'])} shared days", flush=True)
     return len(result)
 
 

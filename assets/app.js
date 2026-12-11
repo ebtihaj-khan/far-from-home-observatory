@@ -21,6 +21,7 @@ const countries = {}, nAreas = {}, areaCache = {};
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let state = { series: null, labels: null, maps: null };
 let editing = -1, editor = null;
+let evOwn = {}, evShared = new Map(), evMeta = null, evOn = true;
 let anoms = [], syncDays = [], worldSeries = null, worldAreas = 0, ranked = [], stats = [];
 let band = 0, view = 'level', smooth = true, sortKey = 'home', sortDir = -1, token = 0, drewOnce = false;
 
@@ -127,7 +128,6 @@ function computeStats() {
     return { iso, name: names[iso] || iso, now, chg: (now[0] - prev) * 100, n: nAreas[iso], swing: wk ? wk.swing : NaN, peak: wk ? WD[wk.peak] : '—' };
   }).filter((r) => !isNaN(r.now[0]));
   ranked = stats.filter((r) => r.n >= MIN_AREAS);
-  computeAnomalies();
   const acc = new Map();
   ranked.forEach((r) => {
     const sr = countries[r.iso];
@@ -141,25 +141,19 @@ function computeStats() {
   worldSeries = { d: xs.map((t) => new Date(t).toISOString().slice(0, 10)), x: xs, y: xs.map((t) => acc.get(t).t.map((v, b) => (acc.get(t).c[b] ? v / acc.get(t).c[b] : NaN))) };
   worldAreas = stats.reduce((n, r) => n + (r.n || 0), 0);
 }
-function computeAnomalies() {
-  const end = +utc(meta.last_date), start = end - 90 * DAY, all = [], byDate = new Map();
-  ranked.forEach((r) => {
-    const s = countries[r.iso], idx = [];
-    for (let i = 0; i < s.x.length; i++) if (s.x[i] > start && s.x[i] <= end && !isNaN(s.y[i][0])) idx.push(i);
-    if (idx.length < 42) return;
-    const by = Array.from({ length: 7 }, () => []);
-    idx.forEach((i) => by[wdIdx(s.x[i])].push(s.y[i][0]));
-    const med = by.map((a) => (a.length ? d3.median(a) : NaN));
-    const res = idx.map((i) => s.y[i][0] - med[wdIdx(s.x[i])]);
-    const mad = Math.max(d3.median(res.map(Math.abs)), 0.0005);
-    idx.forEach((i, k) => {
-      const z = res[k] / (1.4826 * mad);
-      all.push({ iso: r.iso, name: r.name, x: s.x[i], val: s.y[i][0], usual: med[wdIdx(s.x[i])], res: res[k] * 100, z });
-      if (Math.abs(z) >= 5) byDate.set(s.x[i], (byDate.get(s.x[i]) || 0) + 1);
-    });
-  });
-  anoms = all.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)).slice(0, 800);
-  syncDays = [...byDate.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+/* Unusual days come from data/derived/events.json, made by the daily job. */
+function loadEventsData(ev) {
+  const key = (d) => +utc(d);
+  evOwn = {}; evShared = new Map(); anoms = []; syncDays = [];
+  if (!ev) return;
+  for (const [iso, list] of Object.entries(ev.countries || {})) {
+    evOwn[iso] = new Map(list.map(([d, z, res, val, usual]) => [key(d), { z, res, val, usual }]));
+    list.forEach(([d, z, res, val, usual]) => anoms.push({ iso, name: names[iso] || iso, x: key(d), val, usual, res, z }));
+  }
+  anoms.sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+  for (const [d, n, up, down] of ev.days || []) evShared.set(key(d), { n, up, down });
+  syncDays = [...evShared.entries()].map(([x, v]) => [x, v.n]).sort((a, b) => b[1] - a[1]);
+  evMeta = ev;
 }
 
 /* ---------- place bar and editor ---------- */
@@ -305,6 +299,20 @@ function drawCompare(series, labels) {
   if (chg) {
     svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--ink2)').style('stroke-width', 1.2);
   }
+  const showEv = evOn && band === 0 && evMeta;
+  if (showEv) {
+    evShared.forEach((v, t) => {
+      if (t < xs[0] - DAY / 2 || t > xs[1] + DAY / 2) return;
+      const x0 = x(t - DAY / 2), w = Math.max(3, x(t + DAY / 2) - x0);
+      svg.append('rect').attr('x', x0).attr('y', m.t).attr('width', w).attr('height', H - m.t - m.b).style('fill', 'var(--ink)').style('opacity', 0.1);
+      svg.append('text').attr('x', x0 + w / 2).attr('y', m.t + 11).attr('text-anchor', 'middle').style('fill', 'var(--ink2)').style('font-size', '11px').style('font-weight', '600')
+        .style('paint-order', 'stroke').style('stroke', 'var(--paper)').style('stroke-width', 3).text(v.n);
+    });
+  }
+  const evNote = $('evNote');
+  evNote.textContent = showEv
+    ? 'Rings mark days when the share at home was far from usual for that weekday, for a whole country. Grey bars mark days when ' + evMeta.shared_min + ' or more countries were unusual at once. The number shows how many.'
+    : (evOn && evMeta && band !== 0 ? 'Unusual days are marked on the 0 km share only.' : '');
   const animate = !drewOnce && !reduceMotion;
   const line = d3.line().x((p) => x(p.x)).y((p) => y(p.y));
   for (const l of lines) {
@@ -326,6 +334,17 @@ function drawCompare(series, labels) {
     flush();
   }
   drewOnce = true;
+  if (showEv) {
+    lines.forEach((l, i) => {
+      const ev = !places[i].area ? evOwn[places[i].iso] : null;
+      if (!ev) return;
+      l.pts.forEach((p) => {
+        if (!ev.has(p.x)) return;
+        svg.append('circle').attr('cx', x(p.x)).attr('cy', y(p.y)).attr('r', 6.5).style('fill', 'var(--paper)').style('stroke', l.col).style('stroke-width', 2);
+        svg.append('circle').attr('cx', x(p.x)).attr('cy', y(p.y)).attr('r', 2.4).style('fill', l.col);
+      });
+    });
+  }
   if (wide) {
     const ends = lines.map((l) => ({ l, p: l.pts[l.pts.length - 1] })).filter((e) => e.p).sort((a, b) => y(a.p.y) - y(b.p.y));
     let last = -1e9;
@@ -341,16 +360,21 @@ function drawCompare(series, labels) {
   const tip = tipFor(el), bis = d3.bisector((p) => p.x).center;
   svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
     .on('pointermove', (ev) => {
-      const [px, py] = d3.pointer(ev), t = +x.invert(px), rows = [];
-      let cx = null, head = null;
+      const [px, py] = d3.pointer(ev), t = +x.invert(px), rows = [], extra = [];
+      let cx = null, head = null, firstX = null;
       lines.forEach((l, i) => {
         const p = l.pts[bis(l.pts, t)];
         if (!p) { dots[i].style('display', 'none'); return; }
         dots[i].style('display', null).attr('cx', x(p.x)).attr('cy', y(p.y));
-        if (cx === null) { cx = x(p.x); head = fmtDY(new Date(p.x)); }
+        if (cx === null) { cx = x(p.x); head = fmtDY(new Date(p.x)); firstX = p.x; }
         rows.push({ c: l.col, t: short(l.name, 22), v: fmtPoint(smooth ? p.y : p.raw) });
+        const eo = showEv && !places[i].area && evOwn[places[i].iso] && evOwn[places[i].iso].get(p.x);
+        if (eo) extra.push({ c: l.col, t: short(l.name, 16) + ' unusual day', v: fmtDev(eo.res) + ' pts vs usual' });
       });
       if (cx === null) return;
+      const sh = showEv && evShared.get(firstX);
+      if (sh) extra.push({ c: 'var(--ink2)', t: 'Countries unusual', v: String(sh.n) });
+      rows.push(...extra);
       cross.style('display', null).select('line').attr('x1', cx).attr('x2', cx);
       showTip(el, tip, cx, py, head, rows);
     }).on('pointerleave', () => { cross.style('display', 'none'); tip.hidden = true; });
@@ -543,7 +567,7 @@ function drawAnoms() {
   if (!rows.length) { const row = document.createElement('tr'); row.append(txt('td', 'No unusual days for the countries you are comparing.')); tb.append(row); }
   t.append(tb);
   const note = $('syncNote'); clear(note);
-  if (syncDays.length) note.append(txt('div', 'Most countries moving together (5× or more): ' + syncDays.map(([x, n]) => fmtDY(new Date(x)) + ' (' + n + ')').join(', ') + '.'));
+  if (syncDays.length) note.append(txt('div', 'Days when ' + (evMeta ? evMeta.shared_min : 5) + ' or more countries were unusual at once: ' + syncDays.slice(0, 6).map(([x, n]) => fmtDY(new Date(x)) + ' (' + n + ')').join(', ') + '.'));
 }
 function hbar(el, rows, fmt, fillFn, strokeFn, diverge) {
   clear(el);
@@ -614,6 +638,7 @@ function saveHash() {
 }
 async function update() {
   const my = ++token;
+  $('evt').disabled = band !== 0;
   saveHash();
   renderBar();
   const [series, maps] = await Promise.all([Promise.all(places.map(getSeries)), Promise.all(places.map((p) => loadAreas(p.iso)))]);
@@ -661,6 +686,7 @@ async function init() {
     ver = meta.checked_at; scale = meta.scale || 10000;
     const [nm, cs] = await Promise.all([fetchJSON('data/country_names.json'), fetchJSON('data/countries.json')]);
     names = nm;
+    loadEventsData(await fetchJSON('data/derived/events.json').catch(() => null));
     for (const iso of Object.keys(cs)) { countries[iso] = mkSeries(cs[iso].dates, cs[iso].v); nAreas[iso] = cs[iso].n || 0; }
   } catch (e) {
     $('lede').textContent = 'The data could not be loaded. ' + e.message;
@@ -674,6 +700,7 @@ async function init() {
     $('band').value = String(band); $('view').value = view; $('smooth').checked = smooth;
     $('band').onchange = (e) => { band = +e.target.value; update(); };
     $('view').onchange = (e) => { view = e.target.value; update(); };
+    $('evt').checked = evOn; $('evt').onchange = (e) => { evOn = e.target.checked; update(); };
     $('smooth').onchange = (e) => { smooth = e.target.checked; update(); };
     $('addPlace').onclick = addPlace;
     $('anomOnly').onchange = drawAnoms;

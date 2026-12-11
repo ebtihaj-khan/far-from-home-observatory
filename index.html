@@ -6,7 +6,7 @@
 <title>Far from home observatory</title>
 <meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
 <link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=18">
+<link rel="stylesheet" href="assets/style.css?v=19">
 </head>
 <body>
 <div class="wrap">
@@ -40,6 +40,7 @@
           </select>
         </label>
         <label><input type="checkbox" id="smooth" checked> 7-day average</label>
+        <label><input type="checkbox" id="evt" checked> Mark unusual days</label>
       </div>
     </div>
     <div class="editor" id="editor" hidden></div>
@@ -54,6 +55,7 @@
       </div>
       <div class="body">
         <div class="chart" id="cmpChart" aria-live="polite"></div>
+        <p class="chartnote" id="evNote"></p>
         <div class="tw"><table id="cmpTable"></table></div>
       </div>
     </section>
@@ -90,7 +92,7 @@
     <section class="sec" id="unusual">
       <div class="rail">
         <h2>Unusual days</h2>
-        <p>This table lists the days when the share at home of a country moved furthest from its usual level for that weekday. It covers the last 90 days. Strength is the size of the gap in units of the normal day-to-day variation of the country. Public holidays and large events often appear here. The data does not show the cause.</p>
+        <p>This table lists the days when the share at home of a country was far from its usual level for that weekday. The usual level is the median for that weekday over the latest run of daily data, up to 120 days. A day is listed when the gap is at least 5 times the normal day-to-day variation of the country and at least 1 point. Strength is that multiple. The daily update recalculates the list. The chart above marks the same days. Public holidays and large events often appear here. The data does not show the cause.</p>
         <div class="find" id="syncNote"></div>
       </div>
       <div class="body">
@@ -148,6 +150,6 @@
   </footer>
 </div>
 <script src="assets/d3.v7.min.js?v=7.9.0"></script>
-<script src="assets/app.js?v=17"></script>
+<script src="assets/app.js?v=18"></script>
 </body>
 </html>

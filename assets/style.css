@@ -108,6 +108,8 @@ tbody tr.click{cursor:pointer}
 tbody tr.click:hover td{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;vertical-align:baseline}
 .diff{color:var(--ink2);font-size:13px;margin-left:6px}
+.chartnote{margin:6px 0 10px;font-size:13.5px;color:var(--ink2);max-width:70ch}
+.chartnote:empty{display:none}
 #cmpTable.dense{font-size:13.5px}
 #cmpTable.dense th,#cmpTable.dense td{padding:7px 7px}
 #cmpTable.dense .diff{display:block;margin:0;font-size:12px}
