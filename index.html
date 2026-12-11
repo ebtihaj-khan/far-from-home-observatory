@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Movement range dashboard</title>
+<meta name="description" content="Compare how far people travel from home across countries and districts, from Meta's Movement Distribution data on HDX.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Movement range dashboard</h1>
+    <p class="lede" id="lede">Loading data…</p>
+    <p class="muted small" id="through"></p>
+  </header>
+
+  <section class="card" id="compare">
+    <h2>Compare two places</h2>
+    <p class="sub">Pick a country, and optionally a district inside it, on each side. Shares are the proportion of phone pings by distance from the device's home.</p>
+    <div class="pickers">
+      <div class="picker" id="pickA"></div>
+      <div class="picker" id="pickB"></div>
+    </div>
+    <div class="row controls">
+      <label>Distance band
+        <select id="band" class="sel">
+          <option value="0">0 km (at home)</option>
+          <option value="1">0–10 km</option>
+          <option value="2">10–100 km</option>
+          <option value="3">100+ km</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="smooth" checked> 7-day average</label>
+    </div>
+    <div class="legend" id="cmpLegend"></div>
+    <div class="chart" id="cmpChart" aria-live="polite"></div>
+    <div class="tw"><table id="cmpTable"></table></div>
+    <p class="muted small" id="cmpNote"></p>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="card">
+    <h2 id="stackTitle">Distance travelled over time</h2>
+    <p class="sub">First place above. Each bar adds to 100%.</p>
+    <div class="legend" id="stackLegend"></div>
+    <div class="chart" id="stackChart"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Countries that stay home most and least</h2>
+      <p class="sub">Share at home, average of the latest 7 days. Click a bar to load it as the first place.</p>
+      <div class="chart" id="rankChart"></div>
+    </div>
+    <div class="card">
+      <h2>Biggest changes in staying home</h2>
+      <p class="sub">Percentage points, latest 7 days against the 7 days before. Small moves are mostly noise.</p>
+      <div class="chart" id="shiftChart"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>All countries</h2>
+    <p class="sub">Latest 7 days. Click a header to sort, a row to load it as the first place.</p>
+    <div class="row"><input id="search" class="sel" type="search" placeholder="Search countries" aria-label="Search countries"><label class="chk muted small"><input type="checkbox" id="hideSmall" checked> Hide countries with fewer than 20 areas (too noisy to rank)</label></div>
+    <div class="tw tall"><table id="allTable"></table></div>
+  </section>
+
+  <details class="card">
+    <summary>How to read this</summary>
+    <p>Each day, each area reports what share of phone pings came from devices at a given distance from those devices' home. "0 km" means the device was at home. The four shares add to about 100%. A few values dip slightly below zero, which looks like privacy noise, and they are shown as given.</p>
+    <p>Rankings and the headline average leave out countries and territories with fewer than 20 areas, because their figures are very noisy. They stay in the table when the box is unticked. A country's figure is the plain average across its smallest administrative areas (GADM level 2 where available). It is not weighted by population, and the data holds no counts of people. A comparison shows how movement differs, and says nothing about how many people moved.</p>
+    <p>Districts are GADM units, so a city such as Karachi appears as a district. Small areas are noisier than countries. Names can repeat, so the district list shows the area code when two share a name.</p>
+    <p>HDX has withdrawn its two August files, so the first weeks of August come from the original downloads and are sparse (15 days in the month).</p>
+  </details>
+
+  <footer class="muted small" id="foot">
+    Source: Meta Data for Good, Movement Distribution, via the Humanitarian Data Exchange, licensed CC BY 4.0. Filtered, aggregated and reformatted for display. Not endorsed by Meta or HDX.
+  </footer>
+</main>
+<script src="assets/d3.v7.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
