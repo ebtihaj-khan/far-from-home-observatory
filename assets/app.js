@@ -16,7 +16,7 @@ const MAX_PLACES = 4;
 const PCOL = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)'];
 const ORD = ['First place', 'Second place', 'Third place', 'Fourth place'];
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
-let ranked = [], band = 0, smooth = true, stats = [], sortKey = 'home', sortDir = -1, token = 0;
+let worldSeries = null, worldAreas = 0, ranked = [], band = 0, smooth = true, stats = [], sortKey = 'home', sortDir = -1, token = 0;
 let pickerParts = [];
 
 function fetchJSON(path) {
@@ -82,6 +82,18 @@ function computeStats() {
     return { iso, name: names[iso] || iso, now, chg: (now[0] - prev) * 100, n: nAreas[iso] };
   }).filter((r) => !isNaN(r.now[0]));
   ranked = stats.filter((r) => r.n >= MIN_AREAS);
+  const acc = new Map();
+  ranked.forEach((r) => {
+    const sr = countries[r.iso];
+    sr.x.forEach((t, i) => {
+      let a = acc.get(t);
+      if (!a) { a = { t: [0, 0, 0, 0], c: [0, 0, 0, 0] }; acc.set(t, a); }
+      for (let b = 0; b < 4; b++) if (!isNaN(sr.y[i][b])) { a.t[b] += sr.y[i][b]; a.c[b]++; }
+    });
+  });
+  const xs = [...acc.keys()].sort((p, q) => p - q);
+  worldSeries = { d: xs.map((t) => new Date(t).toISOString().slice(0, 10)), x: xs, y: xs.map((t) => acc.get(t).t.map((v, b) => (acc.get(t).c[b] ? v / acc.get(t).c[b] : NaN))) };
+  worldAreas = stats.reduce((n, r) => n + (r.n || 0), 0);
 }
 
 /* ---------- pickers ---------- */
@@ -150,7 +162,7 @@ function axes(svg, x, y, W, H, m, fmtY) {
     .attr('x', m.l - 6).attr('y', (d) => y(d) + 4).attr('text-anchor', 'end').text(fmtY);
   const ticks = x.ticks(Math.max(2, Math.floor((W - m.l - m.r) / 80)));
   svg.append('g').selectAll('text').data(ticks).join('text')
-    .attr('x', (d) => x(d)).attr('y', H - 8).attr('text-anchor', 'middle').text(fmtD);
+    .attr('x', (d) => Math.min(x(d), W - 16)).attr('y', H - 8).attr('text-anchor', (d) => (x(d) > W - 30 ? 'end' : 'middle')).text(fmtD);
 }
 function tooltipFor(el) {
   let tip = el.querySelector('.tip');
@@ -214,15 +226,15 @@ function drawCompare(series, labels) {
     }).on('mouseleave', () => { tip.hidden = true; });
   el.prepend(svg.node());
 }
-function drawStack(s) {
-  const el = $('stackChart'); clear(el);
+function drawStack(s, el, label) {
+  clear(el);
   if (!s || !s.x.length) { el.append(txt('p', 'No data.', 'loading')); return; }
-  const W = Math.max(el.clientWidth, 280), H = 280, m = { t: 8, r: 10, b: 28, l: 44 };
+  const W = Math.max(el.clientWidth, 280), H = 210, m = { t: 8, r: 10, b: 28, l: 44 };
   const x0 = s.x[0] - DAY / 2, x1 = s.x[s.x.length - 1] + DAY / 2;
   const x = d3.scaleUtc().domain([x0, x1]).range([m.l, W - m.r]);
   const y = d3.scaleLinear().domain([0, 1]).range([H - m.b, m.t]);
   const nDays = (x1 - x0) / DAY, bw = Math.max(1, (W - m.l - m.r) / nDays * 0.9);
-  const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Stacked bars of the share by distance band over time');
+  const svg = d3.create('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('role', 'img').attr('aria-label', 'Stacked bars of the share by distance band over time, ' + label);
   axes(svg, x, y, W, H, m, d3.format('.0%'));
   s.x.forEach((t, i) => {
     let c = 0;
@@ -266,11 +278,11 @@ function drawRankShift() {
   const byHome = ranked.slice().sort((a, b) => b.now[0] - a.now[0]);
   const rows = byHome.slice(0, 12).map((r) => ({ label: r.name, iso: r.iso, v: r.now[0] }))
     .concat([{ gap: true }], byHome.slice(-12).map((r) => ({ label: r.name, iso: r.iso, v: r.now[0] })));
-  hbar($('rankChart'), rows, pct1, (r) => (r.iso === places[0].iso ? 'var(--b)' : 'var(--c0)'), false);
+  hbar($('rankChart'), rows, pct1, (r) => (places.some((p) => p.iso === r.iso) ? PCOL[places.findIndex((p) => p.iso === r.iso)] : 'var(--muted)'), false);
   const byChg = ranked.filter((r) => !isNaN(r.chg)).sort((a, b) => b.chg - a.chg);
   const sh = byChg.slice(0, 10).map((r) => ({ label: r.name, iso: r.iso, v: r.chg }))
     .concat([{ gap: true }], byChg.slice(-10).map((r) => ({ label: r.name, iso: r.iso, v: r.chg })));
-  hbar($('shiftChart'), sh, (v) => pp(v), (r) => (r.iso === places[0].iso ? 'var(--b)' : 'var(--c1)'), true);
+  hbar($('shiftChart'), sh, (v) => pp(v), (r) => (places.some((p) => p.iso === r.iso) ? PCOL[places.findIndex((p) => p.iso === r.iso)] : 'var(--muted)'), true);
 }
 
 /* ---------- tables and text ---------- */
@@ -293,9 +305,9 @@ function drawCompareTable(series, labels) {
   }
   t.append(tb);
 }
-function drawKpis(s, label) {
+function drawKpis() {
   const el = $('kpis'); clear(el);
-  const end = +utc(meta.last_date);
+  const s = worldSeries, end = +utc(meta.last_date), label = 'world average';
   [[0, true], [2, false], [3, false]].forEach(([b, goodUp]) => {
     const now = meanWin(s, b, end, 7), prev = meanWin(s, b, end - 7 * DAY, 7), c = (now - prev) * 100;
     const d = document.createElement('div'); d.className = 'kpi';
@@ -304,11 +316,22 @@ function drawKpis(s, label) {
     d.append(txt('div', isNaN(c) ? '—' : pp(c) + ' pts vs the 7 days before', 'chg ' + cls));
     el.append(d);
   });
-  const rank = ranked.slice().sort((a, b) => b.now[0] - a.now[0]).findIndex((r) => r.iso === places[0].iso);
   const d = document.createElement('div'); d.className = 'kpi';
-  d.append(txt('div', 'Rank for staying home, ' + (names[places[0].iso] || places[0].iso), 'lab'),
-    txt('div', rank < 0 ? 'n/a' : '#' + (rank + 1) + ' of ' + ranked.length, 'val'), txt('div', rank < 0 ? 'fewer than ' + MIN_AREAS + ' areas, not ranked' : 'countries with ' + MIN_AREAS + '+ areas', 'chg flat'));
+  d.append(txt('div', 'Coverage', 'lab'), txt('div', String(stats.length), 'val'),
+    txt('div', 'countries, ' + worldAreas.toLocaleString('en-US') + ' areas. The world average uses the ' + ranked.length + ' with ' + MIN_AREAS + '+ areas.', 'chg flat'));
   el.append(d);
+}
+function drawStacks(series, labels) {
+  const grid = $('stackGrid'); clear(grid);
+  const items = [{ s: worldSeries, l: 'World average', c: 'var(--muted)' }].concat(series.map((s, i) => ({ s, l: labels[i], c: PCOL[i] })));
+  const charts = items.map((it) => {
+    const card = document.createElement('div'); card.className = 'mini';
+    const h = txt('h3', it.l); h.style.borderLeft = '4px solid ' + it.c; h.style.paddingLeft = '8px';
+    const ch = document.createElement('div'); ch.className = 'chart';
+    card.append(h, ch); grid.append(card);
+    return ch;
+  });
+  items.forEach((it, i) => drawStack(it.s, charts[i], it.l));
 }
 function drawTable() {
   const t = $('allTable'); clear(t);
@@ -358,9 +381,8 @@ async function update() {
   legends(labels);
   drawCompare(series, labels);
   drawCompareTable(series, labels);
-  drawKpis(series[0], labels[0]);
-  $('stackTitle').textContent = 'Distance travelled over time, ' + labels[0];
-  drawStack(series[0]);
+  drawKpis();
+  drawStacks(series, labels);
   drawRankShift();
   const end = +utc(meta.last_date), base = meanWin(series[0], band, end, 7), sentences = [];
   for (let i = 1; i < places.length; i++) {
