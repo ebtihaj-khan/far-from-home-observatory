@@ -173,13 +173,13 @@ function openEditor(i) {
   const cs = document.createElement('select'); cs.className = 'sel';
   Object.keys(names).filter((k) => countries[k]).sort((a, b) => names[a].localeCompare(names[b])).forEach((k) => cs.append(new Option(names[k], k)));
   lc.append(cs);
-  const lq = document.createElement('label'); lq.append('Search districts');
-  const q = document.createElement('input'); q.type = 'search'; q.className = 'sel'; q.placeholder = 'Type a name'; lq.append(q);
+  const lq = document.createElement('label'); lq.append('Narrow the district list');
+  const q = document.createElement('input'); q.type = 'search'; q.className = 'sel'; q.placeholder = 'Type part of a name'; lq.append(q);
   const la = document.createElement('label'); la.append('District');
   const as = document.createElement('select'); as.className = 'sel'; la.append(as);
   const acts = div('acts');
   const done = txt('button', 'Done', 'btn solid'); done.type = 'button'; done.onclick = closeEditor; acts.append(done);
-  box.append(lc, lq, la, acts);
+  box.append(lc, la, lq, acts);
   editor = { i, cs, q, as };
   cs.value = places[i].iso;
   cs.onchange = () => { places[i] = { iso: cs.value, area: '' }; q.value = ''; fillAreas(); update(); };
