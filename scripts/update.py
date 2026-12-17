@@ -437,6 +437,11 @@ def write_meta(cfg, pkg, state):
     })
 
 
+def write_checked():
+    """Record the time of this check. The page shows it as the last update."""
+    write_json(os.path.join(DATA, "checked.json"), {"checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
 def ingest(stream, cfg, label):
     acc, n = parse(stream, cfg.get("countries"), label)
     validate(acc, n, cfg, label)
@@ -488,12 +493,14 @@ def main():
             pending[r["id"]] = {k: r[k] for k in ("name", "size", "last_modified", "url")}
             pending[r["id"]]["processed_at"] = stamp()
         if not todo:
+            write_checked()
             return 0
         print(f"rebuilt {rebuild_countries()} countries", flush=True)
     # Record the files as processed only after the country rebuild has worked.
     state.update(pending)
     write_json(state_path, state)
     write_meta(cfg, pkg, state)
+    write_checked()
     return 0
 
 

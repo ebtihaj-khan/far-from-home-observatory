@@ -27,6 +27,7 @@ The live page is at https://ebtihaj-khan.github.io/far-from-home-observatory/
 - `scripts/update.py` gets the file list from HDX and compares it with `data/state.json`. It streams only new or changed files. It does not save the raw files. It uses only the Python standard library.
 - `data/areas/<YYYY-MM>/<ISO3>.json` holds all districts of one country for one month. An update changes only the files of the current month. This keeps the git history small.
 - `data/countries.json` holds one daily series for each country. Each value is the plain average of a fixed set of areas. An area joins the set when it has data on at least 90% of days. The script rebuilds this file from the stored area files after each update.
+- `data/checked.json` holds the time of the last daily check. The page shows it as "Last updated". The workflow commits it every day, even when HDX has no new file. This daily commit also keeps GitHub from pausing the schedule.
 - `data/derived/events.json` lists the unusual days. The daily update recalculates it. A day is listed when the share at home is at least 5 robust standard deviations and at least 1 point from the median for that weekday.
 - `data/derived/hotspots.json` lists local hotspots for each country with at least 20 areas. The daily update recalculates it. An area counts when its change is at least 4 robust standard deviations of its own variation and of the variation of the other areas that day. The change also needs at least 2 points for the home share and 1.5 points for trips of 10 km or more. One area needs 2 days in a row. A one-day change counts when 3 or more neighbouring areas show it.
 - `data/geo/countries.json` holds the country outlines for the Map tab. `scripts/build_geo.py` builds it from Natural Earth (public domain). The Map tab colours each country with the same series as the dashboard. It is not rebuilt in the daily update.
@@ -65,7 +66,7 @@ The script stops and commits nothing when a file has one of these faults.
 - HDX no longer lists the two August 2026 files. The repository keeps their data from earlier downloads. A `--force` run cannot rebuild August.
 - The dashboard does not weight shares by population. The data has no counts of people.
 - Rankings exclude countries with fewer than 20 areas. The values of these countries are mostly noise.
-- GitHub stops scheduled workflows after 60 days without a commit. The workflow adds an empty commit after 45 days without new data.
+- GitHub stops scheduled workflows after 60 days without a commit. The workflow commits `data/checked.json` every day, so the repo never goes quiet.
 
 ## Licence
 

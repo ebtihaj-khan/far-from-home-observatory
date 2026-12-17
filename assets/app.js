@@ -16,7 +16,7 @@ const SYM = [d3.symbolCircle, d3.symbolSquare, d3.symbolDiamond, d3.symbolTriang
 const symPath = (i, size) => d3.symbol().type(SYM[i % SYM.length]).size(size)();
 const SUGGEST = ['DEU', 'FRA', 'JPN', 'BRA', 'IND', 'NGA', 'AUS', 'MEX'];
 
-let meta, names, scale = 10000, ver = '';
+let meta, names, scale = 10000, ver = '', checkedAt = '';
 const countries = {}, nAreas = {}, areaCache = {};
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let state = { series: null, labels: null, maps: null };
@@ -1237,7 +1237,7 @@ function lede() {
   const hi = ranked.slice().sort((a, b) => b.now[0] - a.now[0]);
   const avg = d3.mean(ranked, (r) => r.now[0]);
   $('lede').textContent = 'Across ' + ranked.length + ' countries with at least ' + MIN_AREAS + ' areas, ' + pct1(avg) + ' of pings came from people at home in the latest 7 days. Highest is ' + hi[0].name + ' at ' + pct1(hi[0].now[0]) + ', lowest ' + hi[hi.length - 1].name + ' at ' + pct1(hi[hi.length - 1].now[0]) + '.';
-  $('through').textContent = 'Data from ' + fmtDY(utc(meta.first_date)) + ' to ' + fmtDY(utc(meta.last_date)) + ' (' + meta.n_dates + ' days). Last checked ' + meta.checked_at.slice(0, 10) + '.';
+  $('through').textContent = 'Data from ' + fmtDY(utc(meta.first_date)) + ' to ' + fmtDY(utc(meta.last_date)) + ' (' + meta.n_dates + ' days). Last updated ' + (checkedAt || meta.checked_at).slice(0, 10) + '.';
   const w = worldSeries, end = +utc(meta.last_date);
   $('worldRing').append(ring([0, 1, 2, 3].map((b) => meanWin(w, b, end, 7)), 'var(--ink)', 78));
 }
@@ -1260,6 +1260,7 @@ async function init() {
   try {
     meta = await fetch('data/meta.json').then((r) => r.json());
     ver = meta.checked_at; scale = meta.scale || 10000;
+    checkedAt = await fetch('data/checked.json?t=' + Date.now()).then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.checked_at) || '').catch(() => '');
     const [nm, cs] = await Promise.all([fetchJSON('data/country_names.json'), fetchJSON('data/countries.json')]);
     names = nm;
     loadEventsData(await fetchJSON('data/derived/events.json').catch(() => null));
