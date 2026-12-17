@@ -44,10 +44,12 @@ jobs:
             echo "No change."
           elif [ "$(git diff --cached --name-only)" = "data/checked.json" ]; then
             git commit -m "chore: daily check, no new data"
+            git pull --rebase --quiet origin main
             git push
           else
             last_date=$(python -c "import json;print(json.load(open('data/meta.json'))['last_date'])")
             git commit -m "data: through ${last_date}"
+            git pull --rebase --quiet origin main
             git push
           fi
 

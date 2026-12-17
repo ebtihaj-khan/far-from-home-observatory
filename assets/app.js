@@ -17,6 +17,7 @@ const symPath = (i, size) => d3.symbol().type(SYM[i % SYM.length]).size(size)();
 const SUGGEST = ['DEU', 'FRA', 'JPN', 'BRA', 'IND', 'NGA', 'AUS', 'MEX'];
 
 let meta, names, scale = 10000, ver = '', checkedAt = '';
+const countryMonths = {};
 const countries = {}, nAreas = {}, areaCache = {};
 const places = [{ iso: 'USA', area: '' }, { iso: 'GBR', area: '' }];
 let state = { series: null, labels: null, maps: null };
@@ -44,7 +45,7 @@ function mkSeries(dates, flat) {
 }
 function loadAreas(iso) {
   if (areaCache[iso]) return areaCache[iso];
-  areaCache[iso] = Promise.all(meta.months.map((m) =>
+  areaCache[iso] = Promise.all((countryMonths[iso] || meta.months).map((m) =>
     fetch('data/areas/' + m + '/' + iso + '.json?v=' + encodeURIComponent(ver)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
   )).then((files) => {
     const out = new Map();
@@ -192,7 +193,8 @@ function computeStats() {
   });
   const xs = [...acc.keys()].sort((p, q) => p - q);
   worldSeries = { d: xs.map((t) => new Date(t).toISOString().slice(0, 10)), x: xs, y: xs.map((t) => acc.get(t).t.map((v, b) => (acc.get(t).c[b] ? v / acc.get(t).c[b] : NaN))) };
-  worldAreas = stats.reduce((n, r) => n + (r.n || 0), 0);
+  /* Count every area in the data. The same total appears in the intro. */
+  worldAreas = qualData ? d3.sum(Object.values(qualData.countries), (c) => c.areas) : stats.reduce((n, r) => n + (r.n || 0), 0);
 }
 /* Unusual days come from data/derived/events.json, made by the daily job. */
 function loadEventsData(ev) {
@@ -1258,15 +1260,15 @@ function readHash() {
 }
 async function init() {
   try {
-    meta = await fetch('data/meta.json').then((r) => r.json());
+    meta = await fetch('data/meta.json', { cache: 'no-cache' }).then((r) => r.json());
     ver = meta.checked_at; scale = meta.scale || 10000;
-    checkedAt = await fetch('data/checked.json?t=' + Date.now()).then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.checked_at) || '').catch(() => '');
+    checkedAt = await fetch('data/checked.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.checked_at) || '').catch(() => '');
     const [nm, cs] = await Promise.all([fetchJSON('data/country_names.json'), fetchJSON('data/countries.json')]);
     names = nm;
     loadEventsData(await fetchJSON('data/derived/events.json').catch(() => null));
     hotData = await fetchJSON('data/derived/hotspots.json').catch(() => null);
     qualData = await fetchJSON('data/derived/quality.json').catch(() => null);
-    for (const iso of Object.keys(cs)) { countries[iso] = mkSeries(cs[iso].dates, cs[iso].v); nAreas[iso] = cs[iso].n || 0; }
+    for (const iso of Object.keys(cs)) { countries[iso] = mkSeries(cs[iso].dates, cs[iso].v); nAreas[iso] = cs[iso].n || 0; if (cs[iso].m) countryMonths[iso] = cs[iso].m; }
   } catch (e) {
     $('lede').textContent = 'The data could not be loaded. ' + e.message;
     $('lede').className = 'lede fail';

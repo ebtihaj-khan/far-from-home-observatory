@@ -377,11 +377,12 @@ def rebuild_countries():
     isos = sorted({fn[:-5] for m in months for fn in os.listdir(os.path.join(root, m)) if fn.endswith(".json")})
     result, hot, qual = {}, {}, {}
     for iso in isos:
-        areas, names = {}, {}
+        areas, names, have = {}, {}, []
         for m in months:
             f = read_json(os.path.join(root, m, iso + ".json"), None)
             if not f:
                 continue
+            have.append(m)
             for aid, name, level, flat in f["areas"]:
                 names[aid] = name
                 a = areas.setdefault(aid, [level, {}])
@@ -394,7 +395,7 @@ def rebuild_countries():
             continue
         series, n = res
         dates = sorted(series)
-        result[iso] = {"dates": dates, "v": [x for d in dates for x in series[d]], "n": n}
+        result[iso] = {"dates": dates, "v": [x for d in dates for x in series[d]], "n": n, "m": have}
         q = area_quality(areas)
         if q:
             q["panel"] = n
